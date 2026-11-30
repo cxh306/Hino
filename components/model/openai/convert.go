@@ -10,7 +10,7 @@ import (
 	"hino/schema"
 )
 
-func toChatRequest(modelName string, request schema.GenerateRequest) (chatRequest, error) {
+func toChatRequest(modelName string, request schema.GenerateRequest, tokenLimitField TokenLimitField) (chatRequest, error) {
 	if len(request.History) == 0 {
 		return chatRequest{}, fmt.Errorf("message history is empty")
 	}
@@ -21,7 +21,15 @@ func toChatRequest(modelName string, request schema.GenerateRequest) (chatReques
 	if math.IsNaN(temp) || math.IsInf(temp, 0) || temp < 0 || temp > 2 {
 		return chatRequest{}, fmt.Errorf("temperature must be between 0 and 2")
 	}
-	out := chatRequest{Model: modelName, Messages: make([]chatMessage, 0, len(request.History)), MaxCompletionTokens: int(request.MaxOutputTokens), Temperature: temp}
+	out := chatRequest{Model: modelName, Messages: make([]chatMessage, 0, len(request.History)), Temperature: temp}
+	switch tokenLimitField {
+	case TokenLimitCompletion:
+		out.MaxCompletionTokens = int(request.MaxOutputTokens)
+	case TokenLimitLegacy:
+		out.MaxTokens = int(request.MaxOutputTokens)
+	default:
+		return chatRequest{}, fmt.Errorf("invalid token limit field")
+	}
 	for i, message := range request.History {
 		converted, err := toChatMessage(message)
 		if err != nil {

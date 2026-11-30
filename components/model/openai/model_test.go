@@ -125,7 +125,7 @@ func TestOpenAIModelToolHistory(t *testing.T) {
 	if _, err := m.Generate(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	wire, err := toChatRequest("m", req)
+	wire, err := toChatRequest("m", req, TokenLimitCompletion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestOpenAIModelRequestIsolation(t *testing.T) {
 	req := request()
 	req.ToolInfo = []schema.ToolInfo{{Name: "x", Parameters: json.RawMessage(`{"type":"object"}`)}}
 	original := append([]byte(nil), req.ToolInfo[0].Parameters...)
-	wire, err := toChatRequest("m", req)
+	wire, err := toChatRequest("m", req, TokenLimitCompletion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,5 +252,54 @@ func TestOpenAIModelResponseLimit(t *testing.T) {
 	m := testModel(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, strings.Repeat("x", maxResponseBytes+1)) })
 	if _, err := m.Generate(context.Background(), request()); !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestOpenAIModelTokenLimitField(t *testing.T) {
+	for _, tc := range []struct {
+		field TokenLimitField
+		limit int
+		want  string
+	}{
+		{"", 1024, "max_completion_tokens"},
+		{TokenLimitCompletion, 1024, "max_completion_tokens"},
+		{TokenLimitLegacy, 1024, "max_tokens"},
+		{TokenLimitCompletion, 0, ""},
+		{TokenLimitLegacy, 0, ""},
+	} {
+		t.Run(fmt.Sprintf("%s/%d", tc.field, tc.limit), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				for _, key := range []string{"max_tokens", "max_completion_tokens"} {
+					v, exists := body[key]
+					if key == tc.want {
+						if string(v) != fmt.Sprint(tc.limit) {
+							t.Errorf("%s=%s", key, v)
+						}
+					} else if exists {
+						t.Errorf("unexpected %s", key)
+					}
+				}
+				fmt.Fprint(w, textResponse)
+			}))
+			defer server.Close()
+			m, err := NewOpenAIModel(Config{BaseURL: server.URL + "/v1", APIKey: "key", Model: "m", TokenLimitField: tc.field})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := request()
+			req.MaxOutputTokens = tc.limit
+			if _, err = m.Generate(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	if _, err := NewOpenAIModel(Config{APIKey: "key", Model: "m", TokenLimitField: "invalid"}); err == nil {
+		t.Fatal("expected invalid token field error")
 	}
 }

@@ -20,23 +20,39 @@ const maxResponseBytes = 8 << 20
 
 var ErrResponseTooLarge = errors.New("openai response too large")
 
+type TokenLimitField string
+
+const (
+	TokenLimitCompletion TokenLimitField = "max_completion_tokens"
+	TokenLimitLegacy     TokenLimitField = "max_tokens"
+)
+
 type Config struct {
-	BaseURL string
-	APIKey  string
-	Model   string
-	Timeout time.Duration
+	BaseURL         string
+	APIKey          string
+	Model           string
+	Timeout         time.Duration
+	TokenLimitField TokenLimitField
 }
 
 type OpenAIModel struct {
-	baseURL string
-	apiKey  string
-	model   string
-	client  *http.Client
+	baseURL         string
+	apiKey          string
+	model           string
+	client          *http.Client
+	tokenLimitField TokenLimitField
 }
 
 var _ model.ChatModel = (*OpenAIModel)(nil)
 
 func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
+	switch cfg.TokenLimitField {
+	case "":
+		cfg.TokenLimitField = TokenLimitCompletion
+	case TokenLimitCompletion, TokenLimitLegacy:
+	default:
+		return nil, fmt.Errorf("invalid token limit field")
+	}
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
 	cfg.Model = strings.TrimSpace(cfg.Model)
 	if cfg.APIKey == "" {
@@ -64,7 +80,7 @@ func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
 	if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/chat/completions") {
 		return nil, fmt.Errorf("base url must not include /chat/completions")
 	}
-	return &OpenAIModel{baseURL: strings.TrimRight(u.String(), "/"), apiKey: cfg.APIKey, model: cfg.Model, client: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &OpenAIModel{baseURL: strings.TrimRight(u.String(), "/"), apiKey: cfg.APIKey, model: cfg.Model, tokenLimitField: cfg.TokenLimitField, client: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // APIError exposes the HTTP status and optional provider diagnostics.
@@ -82,7 +98,7 @@ func (m *OpenAIModel) Generate(ctx context.Context, request schema.GenerateReque
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	payload, err := toChatRequest(m.model, request)
+	payload, err := toChatRequest(m.model, request, m.tokenLimitField)
 	if err != nil {
 		return nil, fmt.Errorf("convert request: %w", err)
 	}

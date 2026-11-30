@@ -8,6 +8,7 @@ type chatRequest struct {
 	Messages            []chatMessage `json:"messages"`
 	Tools               []chatTool    `json:"tools,omitempty"`
 	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
+	MaxTokens           int           `json:"max_tokens,omitempty"`
 	Temperature         float64       `json:"temperature"`
 	Stream              bool          `json:"stream"`
 }
