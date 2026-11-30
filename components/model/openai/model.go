@@ -1,0 +1,144 @@
+package openai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"hino/components/model"
+	"hino/schema"
+)
+
+const maxResponseBytes = 8 << 20
+
+var ErrResponseTooLarge = errors.New("openai response too large")
+
+type Config struct {
+	BaseURL string
+	APIKey  string
+	Model   string
+	Timeout time.Duration
+}
+
+type OpenAIModel struct {
+	baseURL string
+	apiKey  string
+	model   string
+	client  *http.Client
+}
+
+var _ model.ChatModel = (*OpenAIModel)(nil)
+
+func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
+	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	if cfg.APIKey == "" {
+		return nil, fmt.Errorf("api key is required")
+	}
+	if strings.ContainsAny(cfg.APIKey, "\r\n") {
+		return nil, fmt.Errorf("invalid api key")
+	}
+	if cfg.Model == "" {
+		return nil, fmt.Errorf("model is required")
+	}
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = "https://api.openai.com/v1"
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 60 * time.Second
+	}
+	if cfg.Timeout < 0 {
+		return nil, fmt.Errorf("timeout cannot be negative")
+	}
+	u, err := url.Parse(cfg.BaseURL)
+	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return nil, fmt.Errorf("invalid base url")
+	}
+	if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/chat/completions") {
+		return nil, fmt.Errorf("base url must not include /chat/completions")
+	}
+	return &OpenAIModel{baseURL: strings.TrimRight(u.String(), "/"), apiKey: cfg.APIKey, model: cfg.Model, client: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// APIError exposes the HTTP status and optional provider diagnostics.
+// Error intentionally omits provider-controlled text, which may contain sensitive data.
+type APIError struct {
+	StatusCode int
+	Type       string
+	Code       string
+	Message    string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("openai API error: HTTP %d", e.StatusCode) }
+
+func (m *OpenAIModel) Generate(ctx context.Context, request schema.GenerateRequest) (*schema.GenerateResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	payload, err := toChatRequest(m.model, request)
+	if err != nil {
+		return nil, fmt.Errorf("convert request: %w", err)
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+m.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("openai request: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(data) > maxResponseBytes {
+		return nil, ErrResponseTooLarge
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var envelope struct {
+			Error *chatError `json:"error"`
+		}
+		_ = json.Unmarshal(data, &envelope)
+		return nil, m.apiError(resp.StatusCode, envelope.Error)
+	}
+	var result chatResponse
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	if result.Error != nil {
+		return nil, m.apiError(resp.StatusCode, result.Error)
+	}
+	return fromChatResponse(result)
+}
+
+func (m *OpenAIModel) apiError(status int, detail *chatError) *APIError {
+	out := &APIError{StatusCode: status}
+	if detail != nil {
+		redact := func(s string) string { return strings.ReplaceAll(s, m.apiKey, "[REDACTED]") }
+		out.Type = redact(detail.Type)
+		out.Message = redact(detail.Message)
+		if len(detail.Code) > 0 && string(detail.Code) != "null" {
+			var code string
+			if json.Unmarshal(detail.Code, &code) != nil {
+				code = string(detail.Code)
+			}
+			out.Code = redact(code)
+		}
+	}
+	return out
+}
