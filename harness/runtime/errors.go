@@ -34,4 +34,28 @@ var (
 	ErrInvalidRunResult = errors.New(
 		"invalid run result",
 	)
+
+	ErrInvalidAgentConfig = errors.New(
+		"invalid agent config",
+	)
+
+	ErrInvalidPrompt = errors.New(
+		"invalid user prompt",
+	)
+
+	ErrInvalidModelResponse = errors.New(
+		"invalid model response",
+	)
+
+	ErrModelOutputTruncated = errors.New(
+		"model output truncated",
+	)
+
+	ErrModelRefused = errors.New(
+		"model refused the request",
+	)
+
+	ErrInvalidToolResults = errors.New(
+		"invalid tool results",
+	)
 )
