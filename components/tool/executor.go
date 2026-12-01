@@ -330,7 +330,14 @@ func buildToolErrorContent(err error) string {
 			"the operation may already have taken effect"
 
 	default:
-		// 不直接向模型暴露内部 RPC、数据库等错误信息。
+		var public interface {
+			ToolFeedback() string
+		}
+
+		if errors.As(err, &public) {
+			return public.ToolFeedback()
+		}
+
 		return "tool execution failed"
 	}
 }
