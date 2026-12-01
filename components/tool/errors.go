@@ -10,4 +10,8 @@ var (
 	ErrOutputEncode = errors.New("tool output encode failed")
 
 	ErrInvalidConfig = errors.New("invalid tool config")
+
+	ErrNilTool = errors.New("tool cannot be nil")
+
+	ErrDuplicateTool = errors.New("duplicate tool name")
 )
