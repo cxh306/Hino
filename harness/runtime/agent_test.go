@@ -179,6 +179,7 @@ func newTestAgent(
 			Temperature:     0,
 			Budget:          budget,
 		},
+		structured.NewSchemaRegistry(),
 	)
 	if err != nil {
 		t.Fatal(err)

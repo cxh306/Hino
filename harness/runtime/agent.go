@@ -3,12 +3,12 @@ package runtime
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	"hino/components/model"
+	"hino/components/structured"
 	"hino/components/tool"
 	"hino/harness/contextmgr"
 	"hino/schema"
@@ -27,6 +27,8 @@ type Agent struct {
 	executor   *tool.Executor
 	contextMgr *contextmgr.Manager
 	config     AgentConfig
+
+	schemaRegistry *structured.SchemaRegistry
 }
 
 func NewAgent(
@@ -35,43 +37,19 @@ func NewAgent(
 	executorConfig tool.ExecutorConfig,
 	contextMgr *contextmgr.Manager,
 	config AgentConfig,
+	schemaRegistry *structured.SchemaRegistry,
 ) (*Agent, error) {
-	if chatModel == nil {
-		return nil, fmt.Errorf(
-			"%w: chat model is required",
-			ErrInvalidAgentConfig,
-		)
+	if chatModel == nil ||
+		registry == nil ||
+		contextMgr == nil {
+		return nil, ErrInvalidAgentConfig
 	}
 
-	if registry == nil {
-		return nil, fmt.Errorf(
-			"%w: tool registry is required",
-			ErrInvalidAgentConfig,
-		)
-	}
-
-	if contextMgr == nil {
-		return nil, fmt.Errorf(
-			"%w: context manager is required",
-			ErrInvalidAgentConfig,
-		)
-	}
-
-	if config.MaxOutputTokens < 0 {
-		return nil, fmt.Errorf(
-			"%w: MaxOutputTokens cannot be negative",
-			ErrInvalidAgentConfig,
-		)
-	}
-
-	if math.IsNaN(config.Temperature) ||
-		math.IsInf(config.Temperature, 0) ||
+	if config.MaxOutputTokens < 0 ||
+		math.IsNaN(config.Temperature) ||
 		config.Temperature < 0 ||
 		config.Temperature > 2 {
-		return nil, fmt.Errorf(
-			"%w: temperature must be between 0 and 2",
-			ErrInvalidAgentConfig,
-		)
+		return nil, ErrInvalidAgentConfig
 	}
 
 	if err := config.Budget.Validate(); err != nil {
@@ -87,25 +65,44 @@ func NewAgent(
 	}
 
 	return &Agent{
-		model:      chatModel,
-		registry:   registry,
-		executor:   executor,
-		contextMgr: contextMgr,
-		config:     config,
+		model:          chatModel,
+		registry:       registry,
+		executor:       executor,
+		contextMgr:     contextMgr,
+		config:         config,
+		schemaRegistry: schemaRegistry,
 	}, nil
 }
 
-// Run 执行一次独立的 Agent 任务。
+// Run 保留原来的 ReAct Agent 入口。
 func (a *Agent) Run(
 	ctx context.Context,
 	runID string,
 	prompt string,
 ) (RunResult, error) {
-	if strings.TrimSpace(prompt) == "" {
-		return RunResult{}, ErrInvalidPrompt
+	state, err := a.startRun(runID, prompt)
+	if err != nil {
+		return RunResult{}, err
 	}
 
-	// 1. 初始化消息历史。
+	answer, err := a.runUntilStop(
+		ctx,
+		state,
+		a.registry.Infos(),
+	)
+
+	return finishRun(ctx, state, answer, err)
+}
+
+// startRun 初始化一次独立的 Run。
+func (a *Agent) startRun(
+	runID string,
+	prompt string,
+) (*RunState, error) {
+	if strings.TrimSpace(prompt) == "" {
+		return nil, ErrInvalidPrompt
+	}
+
 	history := make([]schema.Message, 0, 2)
 
 	if strings.TrimSpace(a.config.SystemPrompt) != "" {
@@ -120,277 +117,217 @@ func (a *Agent) Run(
 		schema.UserMessage(prompt),
 	)
 
-	// 2. 创建独立的 RunState。
 	state, err := NewRunState(
 		runID,
 		history,
 		a.config.Budget,
 	)
 	if err != nil {
-		return RunResult{}, err
+		return nil, err
 	}
 
 	if err := state.Start(); err != nil {
-		return state.Snapshot(), err
+		return nil, err
 	}
 
-	if err := ctx.Err(); err != nil {
-		return finishRun(
-			state,
-			RunCanceled,
-			"",
-			err,
-		)
-	}
-
-	// 3. 本次 Run 使用固定的工具定义集合。
-	toolInfos := a.registry.Infos()
-
-	// 4. 驱动 ReAct Loop。
-	for {
-		if err := ctx.Err(); err != nil {
-			return finishRun(
-				state,
-				RunCanceled,
-				"",
-				err,
-			)
-		}
-
-		answer, done, err := a.executeStep(
-			ctx,
-			state,
-			toolInfos,
-		)
-
-		if err != nil {
-			return finishRun(
-				state,
-				classifyRunStatus(ctx, err),
-				"",
-				err,
-			)
-		}
-
-		if err := ctx.Err(); err != nil {
-			return finishRun(
-				state,
-				RunCanceled,
-				"",
-				err,
-			)
-		}
-
-		if done {
-			return finishRun(
-				state,
-				RunSucceeded,
-				answer,
-				nil,
-			)
-		}
-	}
+	return state, nil
 }
 
-// executeStep 执行一轮模型推理及其对应的工具调用。
-func (a *Agent) executeStep(
-	ctx context.Context,
-	state *RunState,
+func (a *Agent) newRequest(
+	history []schema.Message,
 	toolInfos []schema.ToolInfo,
-) (
-	answer string,
-	done bool,
-	err error,
-) {
-	if err := ctx.Err(); err != nil {
-		return "", false, err
-	}
-
-	// 1. 构造模型请求。
-	request := schema.GenerateRequest{
-		History:         cloneMessages(state.result.History),
+) schema.GenerateRequest {
+	return schema.GenerateRequest{
+		History:         history,
 		ToolInfo:        toolInfos,
 		MaxOutputTokens: a.config.MaxOutputTokens,
 		Temperature:     a.config.Temperature,
 	}
+}
 
-	// 2. 执行上下文预算管理。
+// runUntilStop 驱动 ReAct 循环。
+// 只返回当前任务的答案，不结束整个 Run。
+func (a *Agent) runUntilStop(
+	ctx context.Context,
+	state *RunState,
+	toolInfos []schema.ToolInfo,
+) (string, error) {
+	for {
+		request := a.newRequest(
+			state.result.History,
+			toolInfos,
+		)
+
+		message, done, err := a.executeStep(
+			ctx,
+			state,
+			request,
+			true,
+		)
+		if err != nil {
+			return "", err
+		}
+
+		if done {
+			if err := state.AppendMessages(message); err != nil {
+				return "", err
+			}
+
+			return message.Content, nil
+		}
+	}
+}
+
+// executeStep 是 Planner、ReAct、Synthesis 的统一执行入口。
+//
+// allowTools = true：允许执行工具并继续 ReAct。
+// allowTools = false：只允许模型返回最终文本。
+func (a *Agent) executeStep(
+	ctx context.Context,
+	state *RunState,
+	request schema.GenerateRequest,
+	allowTools bool,
+) (
+	message schema.Message,
+	done bool,
+	err error,
+) {
+	if err := ctx.Err(); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	// 1. 上下文预算管理。
 	prepared, _, err := a.contextMgr.Prepare(request)
 	if err != nil {
-		return "", false, fmt.Errorf(
-			"prepare model context: %w",
-			err,
-		)
+		return schema.Message{}, false, err
 	}
 
+	// Prepare 可能耗时，在实际调用前确认取消状态。
 	if err := ctx.Err(); err != nil {
-		return "", false, err
+		return schema.Message{}, false, err
 	}
 
-	// 3. 模型调用预算准入。
+	// 2. 模型调用预算。
 	if err := state.Budget().ConsumeModelCall(); err != nil {
-		return "", false, err
+		return schema.Message{}, false, err
 	}
 
 	startedAt := time.Now()
 
-	// 4. 调用模型。
-	response, err := a.model.Generate(
-		ctx,
-		prepared,
-	)
+	// 3. 调用模型。
+	response, err := a.model.Generate(ctx, prepared)
 	if err != nil {
-		return "", false, fmt.Errorf(
-			"generate model response: %w",
-			err,
-		)
+		return schema.Message{}, false, err
 	}
 
 	if response == nil {
-		return "", false, ErrInvalidModelResponse
+		return schema.Message{}, false, ErrInvalidModelResponse
 	}
 
-	// 5. 创建本轮执行记录。
+	// 4. 统一记录模型响应与 Token Usage。
 	step := StepRecord{
-		Message:      response.Message.Clone(),
+		Message:      response.Message,
 		FinishReason: response.FinishReason,
 		Usage:        response.Usage,
 		StartedAt:    startedAt,
 	}
 
-	// 不论后续成功、失败或预算耗尽，
-	// 已经获得的模型响应都只记录一次。
 	defer func() {
 		step.FinishedAt = time.Now()
 
 		if recordErr := state.RecordStep(step); recordErr != nil {
-			err = errors.Join(
-				err,
-				fmt.Errorf("record step: %w", recordErr),
-			)
-
-			answer = ""
+			err = errors.Join(err, recordErr)
+			message = schema.Message{}
 			done = false
 		}
 	}()
 
 	if err := ctx.Err(); err != nil {
-		return "", false, err
+		return schema.Message{}, false, err
 	}
 
-	// 6. 校验模型响应协议。
+	// 5. 校验模型响应语义。
 	if err := validateModelResponse(response); err != nil {
-		return "", false, err
+		return schema.Message{}, false, err
 	}
 
-	// 7. 根据 FinishReason 执行对应逻辑。
-	switch response.FinishReason {
-	case schema.FinishStop:
-		if err := state.AppendMessages(
-			response.Message,
-		); err != nil {
-			return "", false, err
-		}
-
-		return response.Message.Content, true, nil
-
-	case schema.FinishToolCalls:
-		calls := response.Message.ToolCalls
-
-		// 对整个工具批次进行预算准入。
-		if err := state.Budget().ConsumeToolCalls(
-			len(calls),
-		); err != nil {
-			return "", false, err
-		}
-
-		// 执行工具。
-		results, err := a.executor.Execute(
-			ctx,
-			calls,
-		)
-		if err != nil {
-			return "", false, fmt.Errorf(
-				"execute tool batch: %w",
-				err,
-			)
-		}
-
-		// 保留执行记录。
-		step.ToolResults = results
-
-		// 校验工具调用和结果是否正确对应。
-		if err := validateToolResults(
-			calls,
-			results,
-		); err != nil {
-			return "", false, err
-		}
-
-		// 构造完整的 Assistant + Tool 消息组。
-		messages := make(
-			[]schema.Message,
-			0,
-			len(results)+1,
-		)
-
-		messages = append(messages, response.Message)
-
-		for _, result := range results {
-			messages = append(
-				messages,
-				schema.ToolMessage(result),
-			)
-		}
-
-		if err := state.AppendMessages(
-			messages...,
-		); err != nil {
-			return "", false, err
-		}
-
-		// 工具执行结束，但 Agent 尚未完成。
-		// 外层 Run 将继续调用模型。
-		return "", false, nil
-
-	default:
-		// 正常情况下已被 validateModelResponse 拦截。
-		return "", false, ErrInvalidModelResponse
+	// 6. 文本输出。
+	if response.FinishReason == schema.FinishStop {
+		return response.Message, true, nil
 	}
+
+	// 7. Planner 和 Synthesis 不允许执行工具。
+	if !allowTools {
+		return schema.Message{}, false, ErrUnexpectedToolCalls
+	}
+
+	calls := response.Message.ToolCalls
+
+	if err := state.Budget().ConsumeToolCalls(len(calls)); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	results, err := a.executor.Execute(ctx, calls)
+	if err != nil {
+		return schema.Message{}, false, err
+	}
+
+	step.ToolResults = results
+
+	// Executor 已经保证 ToolResult 的数量、ID 和顺序，
+	// 不在这里重复校验。
+	messages := make([]schema.Message, 0, len(results)+1)
+
+	messages = append(messages, response.Message)
+
+	for _, result := range results {
+		messages = append(
+			messages,
+			schema.ToolMessage(result),
+		)
+	}
+
+	if err := state.AppendMessages(messages...); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	return schema.Message{}, false, nil
 }
 
-// classifyRunStatus 将执行错误映射为 Run 终态。
-func classifyRunStatus(
-	ctx context.Context,
-	err error,
-) RunStatus {
-	if ctx.Err() != nil {
-		return RunCanceled
-	}
-
-	if errors.Is(err, ErrBudgetExceeded) {
-		return RunBudgetExceeded
-	}
-
-	return RunFailed
-}
-
-// finishRun 统一完成状态转换和结果返回。
+// finishRun 统一处理整个 Run 的终态。
 func finishRun(
+	ctx context.Context,
 	state *RunState,
-	status RunStatus,
 	answer string,
 	err error,
 ) (RunResult, error) {
+	status := RunSucceeded
+
+	switch {
+	case ctx.Err() != nil:
+		status = RunCanceled
+
+		if !errors.Is(err, ctx.Err()) {
+			err = errors.Join(err, ctx.Err())
+		}
+
+	case errors.Is(err, ErrBudgetExceeded):
+		status = RunBudgetExceeded
+
+	case err != nil:
+		status = RunFailed
+	}
+
+	if err != nil {
+		answer = ""
+	}
+
 	if finishErr := state.Finish(
 		status,
 		answer,
 		err,
 	); finishErr != nil {
-		return state.Snapshot(), errors.Join(
-			err,
-			finishErr,
-		)
+		err = errors.Join(err, finishErr)
 	}
 
 	return state.Snapshot(), err

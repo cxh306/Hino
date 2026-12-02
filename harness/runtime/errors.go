@@ -58,4 +58,10 @@ var (
 	ErrInvalidToolResults = errors.New(
 		"invalid tool results",
 	)
+
+	ErrInvalidPlan = errors.New("invalid task plan")
+
+	ErrUnexpectedToolCalls = errors.New(
+		"unexpected tool calls in text-only model request",
+	)
 )

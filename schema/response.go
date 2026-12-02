@@ -1,11 +1,15 @@
 package schema
 
+import "encoding/json"
+
 type GenerateRequest struct {
 	// 自行设计
 	History         []Message
 	ToolInfo        []ToolInfo
 	MaxOutputTokens int
 	Temperature     float64
+
+	ResponseFormat *ResponseFormat
 }
 
 type GenerateResponse struct {
@@ -26,3 +30,9 @@ const (
 	FinishRefusal   FinishReason = "refusal"
 	FinishUnknown   FinishReason = "unknown"
 )
+
+type ResponseFormat struct {
+	Name   string
+	Schema json.RawMessage
+	Strict bool
+}

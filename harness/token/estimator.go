@@ -29,6 +29,12 @@ func (e *Estimator) CountInput(
 		total += estimateTool(tool)
 	}
 
+	if format := request.ResponseFormat; format != nil {
+		total += estimateText(format.Name)
+		total += estimateText(string(format.Schema))
+		total += 8
+	}
+
 	return total
 }
 

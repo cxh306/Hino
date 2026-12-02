@@ -11,6 +11,8 @@ type chatRequest struct {
 	MaxTokens           int           `json:"max_tokens,omitempty"`
 	Temperature         float64       `json:"temperature"`
 	Stream              bool          `json:"stream"`
+
+	ResponseFormat *chatResponseFormat `json:"response_format,omitempty"`
 }
 
 type chatMessage struct {
@@ -81,4 +83,15 @@ type chatError struct {
 	Type    string          `json:"type"`
 	Code    json.RawMessage `json:"code"`
 	Message string          `json:"message"`
+}
+
+type chatResponseFormat struct {
+	Type       string          `json:"type"`
+	JSONSchema *chatJSONSchema `json:"json_schema,omitempty"`
+}
+
+type chatJSONSchema struct {
+	Name   string          `json:"name"`
+	Schema json.RawMessage `json:"schema"`
+	Strict bool            `json:"strict"`
 }

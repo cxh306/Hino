@@ -52,6 +52,9 @@ func toChatRequest(modelName string, request schema.GenerateRequest, tokenLimitF
 		}
 		out.Tools = append(out.Tools, toChatTool(tool))
 	}
+
+	out.ResponseFormat = convertResponseFormat(request.ResponseFormat)
+
 	return out, nil
 }
 
@@ -176,4 +179,21 @@ func fromChatUsage(usage chatUsage) schema.TokenUsage {
 		out.ReasoningTokens = usage.CompletionTokensDetails.ReasoningTokens
 	}
 	return out
+}
+
+func convertResponseFormat(
+	format *schema.ResponseFormat,
+) *chatResponseFormat {
+	if format == nil {
+		return nil
+	}
+
+	return &chatResponseFormat{
+		Type: "json_schema",
+		JSONSchema: &chatJSONSchema{
+			Name:   format.Name,
+			Schema: format.Schema,
+			Strict: format.Strict,
+		},
+	}
 }

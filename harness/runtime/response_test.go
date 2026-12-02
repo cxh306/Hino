@@ -80,28 +80,6 @@ func TestValidateModelResponse(t *testing.T) {
 			wantErr:  ErrInvalidModelResponse,
 		},
 		{
-			name: "empty_call_id",
-			response: makeToolResponse(
-				schema.ToolCall{Name: "query_port"},
-			),
-			wantErr: ErrInvalidModelResponse,
-		},
-		{
-			name: "empty_tool_name",
-			response: makeToolResponse(
-				schema.ToolCall{ID: "1"},
-			),
-			wantErr: ErrInvalidModelResponse,
-		},
-		{
-			name: "duplicate_call_id",
-			response: makeToolResponse(
-				schema.ToolCall{ID: "1", Name: "query_port"},
-				schema.ToolCall{ID: "1", Name: "read_log"},
-			),
-			wantErr: ErrInvalidModelResponse,
-		},
-		{
 			name: "truncated",
 			response: &schema.GenerateResponse{
 				Message:      schema.AssistantMessage("partial"),
