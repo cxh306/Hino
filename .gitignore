@@ -1,6 +1,38 @@
-.idea/
-.DS_Store
-.env
-.env.local
+# Build artifacts
 /bin/
-review.diff
+/dist/
+/build/
+*.exe
+*.test
+*.out
+
+# Test coverage
+coverage.txt
+coverage.out
+coverage.html
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Local configuration
+/configs/local/
+/configs/secrets/
+
+# Runtime data
+/logs/
+/sessions/
+/checkpoints/
+/traces/
+
+# IDE
+.idea/
+.vscode/
+
+# macOS
+.DS_Store
+
+# Temporary files
+*.tmp
+*.swp
