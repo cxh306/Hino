@@ -13,6 +13,7 @@ type chatRequest struct {
 	Stream              bool          `json:"stream"`
 
 	ResponseFormat *chatResponseFormat `json:"response_format,omitempty"`
+	StreamOptions  *chatStreamOptions  `json:"stream_options,omitempty"`
 }
 
 type chatMessage struct {
@@ -94,4 +95,38 @@ type chatJSONSchema struct {
 	Name   string          `json:"name"`
 	Schema json.RawMessage `json:"schema"`
 	Strict bool            `json:"strict"`
+}
+
+type chatCompletionChunk struct {
+	Choices []chatChunkChoice `json:"choices"`
+	Usage   *chatUsage        `json:"usage"`
+}
+
+type chatChunkChoice struct {
+	Index        int       `json:"index"`
+	Delta        chatDelta `json:"delta"`
+	FinishReason string    `json:"finish_reason"`
+}
+
+type chatDelta struct {
+	Role      string          `json:"role"`
+	Content   string          `json:"content"`
+	Refusal   string          `json:"refusal"`
+	ToolCalls []chatToolDelta `json:"tool_calls"`
+}
+
+type chatToolDelta struct {
+	Index    int               `json:"index"`
+	ID       string            `json:"id"`
+	Type     string            `json:"type"`
+	Function chatFunctionDelta `json:"function"`
+}
+
+type chatFunctionDelta struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type chatStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }

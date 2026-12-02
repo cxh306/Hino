@@ -94,50 +94,25 @@ type APIError struct {
 
 func (e *APIError) Error() string { return fmt.Sprintf("openai API error: HTTP %d", e.StatusCode) }
 
-func (m *OpenAIModel) Generate(ctx context.Context, request schema.GenerateRequest) (*schema.GenerateResponse, error) {
-	if err := ctx.Err(); err != nil {
+func (m *OpenAIModel) Generate(
+	ctx context.Context,
+	request schema.GenerateRequest,
+) (*schema.GenerateResponse, error) {
+	resp, err := m.openResponse(ctx, request, false)
+	if err != nil {
 		return nil, err
 	}
-	payload, err := toChatRequest(m.model, request, m.tokenLimitField)
-	if err != nil {
-		return nil, fmt.Errorf("convert request: %w", err)
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("encode request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+m.apiKey)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("openai request: %w", err)
-	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+
+	data, err := readResponseBody(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, err
 	}
-	if len(data) > maxResponseBytes {
-		return nil, ErrResponseTooLarge
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var envelope struct {
-			Error *chatError `json:"error"`
-		}
-		_ = json.Unmarshal(data, &envelope)
-		return nil, m.apiError(resp.StatusCode, envelope.Error)
-	}
+
 	var result chatResponse
+
 	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	if result.Error != nil {
-		return nil, m.apiError(resp.StatusCode, result.Error)
 	}
 	return fromChatResponse(result)
 }
@@ -157,4 +132,97 @@ func (m *OpenAIModel) apiError(status int, detail *chatError) *APIError {
 		}
 	}
 	return out
+}
+
+func (m *OpenAIModel) openResponse(
+	ctx context.Context,
+	request schema.GenerateRequest,
+	stream bool,
+) (*http.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	payload, err := toChatRequest(
+		m.model,
+		request,
+		m.tokenLimitField,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("convert request: %w", err)
+	}
+
+	payload.Stream = stream
+
+	if stream {
+		payload.StreamOptions = &chatStreamOptions{
+			IncludeUsage: true,
+		}
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		m.baseURL+"/chat/completions",
+		bytes.NewReader(body),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+m.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
+
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("openai request: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+
+		data, err := readResponseBody(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+
+		var envelope struct {
+			Error *chatError `json:"error"`
+		}
+
+		_ = json.Unmarshal(data, &envelope)
+
+		return nil, m.apiError(
+			resp.StatusCode,
+			envelope.Error,
+		)
+	}
+
+	return resp, nil
+}
+
+func readResponseBody(reader io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(
+		io.LimitReader(reader, maxResponseBytes+1),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("read response: %w", err)
+	}
+
+	if len(data) > maxResponseBytes {
+		return nil, ErrResponseTooLarge
+	}
+
+	return data, nil
 }

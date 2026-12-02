@@ -197,3 +197,29 @@ func convertResponseFormat(
 		},
 	}
 }
+
+func normalizeStreamFinishReason(
+	reason string,
+	refused bool,
+) schema.FinishReason {
+	if refused {
+		return schema.FinishRefusal
+	}
+
+	switch reason {
+	case "stop":
+		return schema.FinishStop
+
+	case "tool_calls":
+		return schema.FinishToolCalls
+
+	case "length":
+		return schema.FinishLength
+
+	case "content_filter", "refusal":
+		return schema.FinishRefusal
+
+	default:
+		return schema.FinishUnknown
+	}
+}
