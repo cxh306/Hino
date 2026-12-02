@@ -8,12 +8,12 @@ import (
 const maxPlanSteps = 8
 
 type Plan struct {
-	Tasks []string `json:"tasks" jsonschema:"required"`
+	Steps []string `json:"steps" jsonschema:"required"`
 }
 
 func (p Plan) Validate() error {
-	if len(p.Tasks) == 0 ||
-		len(p.Tasks) > maxPlanSteps {
+	if len(p.Steps) == 0 ||
+		len(p.Steps) > maxPlanSteps {
 		return fmt.Errorf(
 			"%w: expected 1 to %d steps",
 			ErrInvalidPlan,
@@ -21,7 +21,7 @@ func (p Plan) Validate() error {
 		)
 	}
 
-	for i, step := range p.Tasks {
+	for i, step := range p.Steps {
 		if strings.TrimSpace(step) == "" {
 			return fmt.Errorf(
 				"%w: empty step at index %d",
@@ -34,8 +34,8 @@ func (p Plan) Validate() error {
 	return nil
 }
 
-type TaskResult struct {
-	Task   string `json:"task"`
+type PlanStepResult struct {
+	Step   string `json:"step"`
 	Answer string `json:"answer"`
 }
 
@@ -43,5 +43,5 @@ type PlannedRunResult struct {
 	RunResult
 
 	Plan      Plan
-	Completed []TaskResult
+	Completed []PlanStepResult
 }

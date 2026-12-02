@@ -14,7 +14,7 @@ func TestCreatePlan(t *testing.T) {
 		steps: []modelStep{
 			{
 				response: makeStopResponse(
-					`{"tasks":["Read config","Check port"]}`,
+					`{"steps":["Read config","Check port"]}`,
 				),
 			},
 		},
@@ -55,7 +55,7 @@ func TestCreatePlan(t *testing.T) {
 	}
 
 	want := Plan{
-		Tasks: []string{
+		Steps: []string{
 			"Read config",
 			"Check port",
 		},

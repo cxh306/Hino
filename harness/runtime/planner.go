@@ -64,7 +64,7 @@ func (a *Agent) createPlan(
 		Strict: true,
 	}
 
-	message, _, err := a.executeStep(
+	message, _, err := a.executeTurn(
 		ctx,
 		state,
 		request,

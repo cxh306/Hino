@@ -158,7 +158,7 @@ func (a *Agent) runUntilStop(
 			toolInfos,
 		)
 
-		message, done, err := a.executeStep(
+		message, done, err := a.executeTurn(
 			ctx,
 			state,
 			request,
@@ -178,11 +178,11 @@ func (a *Agent) runUntilStop(
 	}
 }
 
-// executeStep 是 Planner、ReAct、Synthesis 的统一执行入口。
+// executeTurn 是 Planner、ReAct、Synthesis 的统一执行入口。
 //
 // allowTools = true：允许执行工具并继续 ReAct。
 // allowTools = false：只允许模型返回最终文本。
-func (a *Agent) executeStep(
+func (a *Agent) executeTurn(
 	ctx context.Context,
 	state *RunState,
 	request schema.GenerateRequest,
