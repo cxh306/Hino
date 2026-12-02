@@ -41,7 +41,8 @@ type PlanStepResult struct {
 
 type PlannedRunResult struct {
 	RunResult
-
-	Plan      Plan
-	Completed []PlanStepResult
+	Plan          Plan
+	Completed     []PlanStepResult
+	Replans       []Plan
+	Verifications []Verification
 }

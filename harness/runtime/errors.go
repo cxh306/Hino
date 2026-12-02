@@ -64,4 +64,7 @@ var (
 	ErrUnexpectedToolCalls = errors.New(
 		"unexpected tool calls in text-only model request",
 	)
+
+	ErrInvalidVerification = errors.New("invalid verification")
+	ErrVerificationFailed  = errors.New("task verification failed")
 )
