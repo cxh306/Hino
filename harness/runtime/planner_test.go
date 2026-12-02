@@ -49,6 +49,7 @@ func TestCreatePlan(t *testing.T) {
 		state,
 		"Diagnose server startup failure",
 		registry.Infos(),
+		PhasePlanning,
 	)
 	if err != nil {
 		t.Fatal(err)

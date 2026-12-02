@@ -16,12 +16,23 @@ func (a *Agent) RunPlanned(
 	runID string,
 	goal string,
 ) (PlannedRunResult, error) {
+	return a.runPlanned(ctx, runID, goal, nil)
+}
+
+func (a *Agent) runPlanned(
+	ctx context.Context,
+	runID string,
+	goal string,
+	emitter *eventEmitter,
+) (PlannedRunResult, error) {
 	var result PlannedRunResult
 
 	state, err := a.startRun(runID, goal)
 	if err != nil {
 		return result, err
 	}
+
+	state.emitter = emitter
 
 	toolInfos := a.registry.Infos()
 
@@ -39,12 +50,21 @@ func (a *Agent) RunPlanned(
 		return result, runErr
 	}
 
-	// 1. 生成初始计划。
+	// 1. 发送 RunStarted。
+	if err := state.emit(ctx, AgentEvent{
+		Type:   EventRunStarted,
+		Status: RunRunning,
+	}); err != nil {
+		return finish("", err)
+	}
+
+	// 2. 生成初始计划。
 	plan, err := a.createPlan(
 		ctx,
 		state,
 		goal,
 		toolInfos,
+		PhasePlanning,
 	)
 	if err != nil {
 		return finish("", err)
@@ -53,7 +73,7 @@ func (a *Agent) RunPlanned(
 	result.Plan = plan
 
 	for attempt := 0; ; attempt++ {
-		// 2. 执行当前计划。
+		// 3. 执行计划。
 		err := a.executePlan(
 			ctx,
 			state,
@@ -66,7 +86,7 @@ func (a *Agent) RunPlanned(
 			return finish("", err)
 		}
 
-		// 3. 生成候选答案。
+		// 4. 生成候选答案。
 		answer, err := a.synthesize(
 			ctx,
 			state,
@@ -77,7 +97,7 @@ func (a *Agent) RunPlanned(
 			return finish("", err)
 		}
 
-		// 4. 验证候选答案。
+		// 5. 核验候选答案。
 		verification, err := a.verify(
 			ctx,
 			state,
@@ -93,7 +113,7 @@ func (a *Agent) RunPlanned(
 			verification,
 		)
 
-		// 5. 验证通过，结束整个 Run。
+		// 6. 核验通过。
 		if verification.Passed {
 			err := state.AppendMessages(
 				schema.UserMessage(goal),
@@ -106,7 +126,7 @@ func (a *Agent) RunPlanned(
 			return finish(answer, nil)
 		}
 
-		// 6. 检查重新规划次数。
+		// 7. 检查重新规划次数。
 		if attempt >= maxReplans {
 			return finish(
 				"",
@@ -118,7 +138,7 @@ func (a *Agent) RunPlanned(
 			)
 		}
 
-		// 7. 根据验证反馈生成补充计划。
+		// 8. 生成补充计划。
 		plan, err = a.createPlan(
 			ctx,
 			state,
@@ -128,6 +148,7 @@ func (a *Agent) RunPlanned(
 				verification.Feedback,
 			),
 			toolInfos,
+			PhaseReplan,
 		)
 		if err != nil {
 			return finish("", err)
@@ -166,6 +187,7 @@ func (a *Agent) executePlan(
 			ctx,
 			state,
 			toolInfos,
+			PhaseTask,
 		)
 		if err != nil {
 			return err
@@ -312,6 +334,7 @@ Requirements:
 		state,
 		request,
 		false,
+		PhaseSynthesis,
 	)
 	if err != nil {
 		return "", err

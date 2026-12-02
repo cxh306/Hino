@@ -106,6 +106,7 @@ func (a *Agent) verify(
 		state,
 		request,
 		false,
+		PhaseVerify,
 	)
 	if err != nil {
 		return Verification{}, err

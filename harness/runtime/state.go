@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -88,6 +89,18 @@ func (r RunResult) Clone() RunResult {
 type RunState struct {
 	result  RunResult
 	tracker *BudgetTracker
+	emitter *eventEmitter
+}
+
+func (s *RunState) emit(
+	ctx context.Context,
+	event AgentEvent,
+) error {
+	if s.emitter == nil {
+		return nil
+	}
+
+	return s.emitter.emit(ctx, event)
 }
 
 func NewRunState(

@@ -27,6 +27,7 @@ func (a *Agent) createPlan(
 	state *RunState,
 	goal string,
 	toolInfos []schema.ToolInfo,
+	phase ModelPhase,
 ) (Plan, error) {
 	var systemPrompt strings.Builder
 
@@ -69,6 +70,7 @@ func (a *Agent) createPlan(
 		state,
 		request,
 		false,
+		phase,
 	)
 	if err != nil {
 		return Plan{}, err

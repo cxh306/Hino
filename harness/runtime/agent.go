@@ -80,15 +80,34 @@ func (a *Agent) Run(
 	runID string,
 	prompt string,
 ) (RunResult, error) {
+	return a.run(ctx, runID, prompt, nil)
+}
+
+func (a *Agent) run(
+	ctx context.Context,
+	runID string,
+	prompt string,
+	emitter *eventEmitter,
+) (RunResult, error) {
 	state, err := a.startRun(runID, prompt)
 	if err != nil {
 		return RunResult{}, err
+	}
+
+	state.emitter = emitter
+
+	if err := state.emit(ctx, AgentEvent{
+		Type:   EventRunStarted,
+		Status: RunRunning,
+	}); err != nil {
+		return finishRun(ctx, state, "", err)
 	}
 
 	answer, err := a.runUntilStop(
 		ctx,
 		state,
 		a.registry.Infos(),
+		PhaseReAct,
 	)
 
 	return finishRun(ctx, state, answer, err)
@@ -151,6 +170,7 @@ func (a *Agent) runUntilStop(
 	ctx context.Context,
 	state *RunState,
 	toolInfos []schema.ToolInfo,
+	phase ModelPhase,
 ) (string, error) {
 	for {
 		request := a.newRequest(
@@ -163,6 +183,7 @@ func (a *Agent) runUntilStop(
 			state,
 			request,
 			true,
+			phase,
 		)
 		if err != nil {
 			return "", err
@@ -187,6 +208,7 @@ func (a *Agent) executeTurn(
 	state *RunState,
 	request schema.GenerateRequest,
 	allowTools bool,
+	phase ModelPhase,
 ) (
 	message schema.Message,
 	done bool,
@@ -196,26 +218,37 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, err
 	}
 
-	// 1. 上下文预算管理。
+	// 1. Context 管理。
 	prepared, _, err := a.contextMgr.Prepare(request)
 	if err != nil {
 		return schema.Message{}, false, err
 	}
 
-	// Prepare 可能耗时，在实际调用前确认取消状态。
-	if err := ctx.Err(); err != nil {
-		return schema.Message{}, false, err
-	}
-
-	// 2. 模型调用预算。
+	// 2. 消费模型调用预算。
 	if err := state.Budget().ConsumeModelCall(); err != nil {
 		return schema.Message{}, false, err
 	}
 
+	modelCall := state.Budget().ModelCalls()
+
+	// 3. 发送 ModelStarted。
+	if err := state.emit(ctx, AgentEvent{
+		Type:      EventModelStarted,
+		Phase:     phase,
+		ModelCall: modelCall,
+	}); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	// 4. 调用模型。
 	startedAt := time.Now()
 
-	// 3. 调用模型。
-	response, err := a.model.Generate(ctx, prepared)
+	response, err := a.generate(
+		ctx,
+		state,
+		prepared,
+		phase,
+	)
 	if err != nil {
 		return schema.Message{}, false, err
 	}
@@ -224,7 +257,7 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, ErrInvalidModelResponse
 	}
 
-	// 4. 统一记录模型响应与 Token Usage。
+	// 5. 创建 StepRecord。
 	step := StepRecord{
 		Message:      response.Message,
 		FinishReason: response.FinishReason,
@@ -242,31 +275,59 @@ func (a *Agent) executeTurn(
 		}
 	}()
 
+	// 6. 发送 ModelFinished。
+	if err := state.emit(ctx, AgentEvent{
+		Type:         EventModelFinished,
+		Phase:        phase,
+		ModelCall:    modelCall,
+		FinishReason: response.FinishReason,
+		Usage:        response.Usage,
+	}); err != nil {
+		return schema.Message{}, false, err
+	}
+
 	if err := ctx.Err(); err != nil {
 		return schema.Message{}, false, err
 	}
 
-	// 5. 校验模型响应语义。
+	// 7. 校验完整模型响应。
 	if err := validateModelResponse(response); err != nil {
 		return schema.Message{}, false, err
 	}
 
-	// 6. 文本输出。
+	// 8. 模型结束当前任务。
 	if response.FinishReason == schema.FinishStop {
 		return response.Message, true, nil
 	}
 
-	// 7. Planner 和 Synthesis 不允许执行工具。
 	if !allowTools {
 		return schema.Message{}, false, ErrUnexpectedToolCalls
 	}
 
+	// 9. 消费工具调用预算。
 	calls := response.Message.ToolCalls
 
 	if err := state.Budget().ConsumeToolCalls(len(calls)); err != nil {
 		return schema.Message{}, false, err
 	}
 
+	toolNames := make([]string, 0, len(calls))
+
+	for _, call := range calls {
+		toolNames = append(toolNames, call.Name)
+	}
+
+	// 10. 发送 ToolBatchStarted。
+	if err := state.emit(ctx, AgentEvent{
+		Type:      EventToolBatchStarted,
+		Phase:     phase,
+		ModelCall: modelCall,
+		ToolNames: toolNames,
+	}); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	// 11. 执行工具。
 	results, err := a.executor.Execute(ctx, calls)
 	if err != nil {
 		return schema.Message{}, false, err
@@ -274,20 +335,40 @@ func (a *Agent) executeTurn(
 
 	step.ToolResults = results
 
-	// Executor 已经保证 ToolResult 的数量、ID 和顺序，
-	// 不在这里重复校验。
-	messages := make([]schema.Message, 0, len(results)+1)
+	// 12. 更新 History。
+	messages := make(
+		[]schema.Message,
+		0,
+		len(results)+1,
+	)
 
 	messages = append(messages, response.Message)
+
+	errorCount := 0
 
 	for _, result := range results {
 		messages = append(
 			messages,
 			schema.ToolMessage(result),
 		)
+
+		if result.IsError {
+			errorCount++
+		}
 	}
 
 	if err := state.AppendMessages(messages...); err != nil {
+		return schema.Message{}, false, err
+	}
+
+	// 13. 发送 ToolBatchFinished。
+	if err := state.emit(ctx, AgentEvent{
+		Type:           EventToolBatchFinished,
+		Phase:          phase,
+		ModelCall:      modelCall,
+		ToolNames:      toolNames,
+		ToolErrorCount: errorCount,
+	}); err != nil {
 		return schema.Message{}, false, err
 	}
 
