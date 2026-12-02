@@ -1,0 +1,189 @@
+package cli
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	ProviderOpenAI = "openai"
+	ProviderOllama = "ollama"
+
+	ModeReAct   = "react"
+	ModePlanned = "planned"
+)
+
+type Config struct {
+	Provider string
+	Model    string
+	BaseURL  string
+	APIKey   string
+
+	Mode   string
+	Stream bool
+	Prompt string
+
+	ConfigRoot string
+	LogRoot    string
+
+	ContextWindow   int
+	MaxOutputTokens int
+
+	MaxModelCalls int
+	MaxToolCalls  int
+
+	Timeout time.Duration
+}
+
+func ParseConfig(args []string) (Config, error) {
+	return parseConfig(args, io.Discard)
+}
+
+func parseConfig(
+	args []string,
+	output io.Writer,
+) (Config, error) {
+	var config Config
+
+	fs := flag.NewFlagSet(
+		"run",
+		flag.ContinueOnError,
+	)
+
+	fs.SetOutput(output)
+
+	fs.StringVar(
+		&config.Provider,
+		"provider",
+		ProviderOllama,
+		"model provider: openai or ollama",
+	)
+
+	fs.StringVar(
+		&config.Model,
+		"model",
+		os.Getenv("AETHER_MODEL"),
+		"model name",
+	)
+
+	fs.StringVar(
+		&config.BaseURL,
+		"base-url",
+		"",
+		"model API base URL",
+	)
+
+	fs.StringVar(
+		&config.Mode,
+		"mode",
+		ModeReAct,
+		"execution mode: react or planned",
+	)
+
+	fs.BoolVar(
+		&config.Stream,
+		"stream",
+		false,
+		"enable streaming",
+	)
+
+	fs.StringVar(
+		&config.ConfigRoot,
+		"config-root",
+		".",
+		"allowed config directory",
+	)
+
+	fs.StringVar(
+		&config.LogRoot,
+		"log-root",
+		".",
+		"allowed log directory",
+	)
+
+	fs.IntVar(
+		&config.ContextWindow,
+		"context-window",
+		8192,
+		"context window size",
+	)
+
+	fs.IntVar(
+		&config.MaxOutputTokens,
+		"max-output-tokens",
+		2048,
+		"maximum model output tokens",
+	)
+
+	fs.IntVar(
+		&config.MaxModelCalls,
+		"max-model-calls",
+		20,
+		"maximum model calls per run",
+	)
+
+	fs.IntVar(
+		&config.MaxToolCalls,
+		"max-tool-calls",
+		20,
+		"maximum tool calls per run",
+	)
+
+	fs.DurationVar(
+		&config.Timeout,
+		"timeout",
+		5*time.Minute,
+		"maximum run duration",
+	)
+
+	if err := fs.Parse(args); err != nil {
+		return Config{}, err
+	}
+
+	config.APIKey = os.Getenv("OPENAI_API_KEY")
+	config.Prompt = strings.Join(fs.Args(), " ")
+
+	if err := config.Validate(); err != nil {
+		return Config{}, err
+	}
+
+	return config, nil
+}
+
+func (c Config) Validate() error {
+	switch c.Provider {
+	case ProviderOpenAI, ProviderOllama:
+	default:
+		return fmt.Errorf(
+			"unsupported provider: %s",
+			c.Provider,
+		)
+	}
+
+	switch c.Mode {
+	case ModeReAct, ModePlanned:
+	default:
+		return fmt.Errorf(
+			"unsupported mode: %s",
+			c.Mode,
+		)
+	}
+
+	if strings.TrimSpace(c.Model) == "" {
+		return fmt.Errorf("model is required")
+	}
+
+	if strings.TrimSpace(c.Prompt) == "" {
+		return fmt.Errorf("prompt is required")
+	}
+
+	if c.Timeout <= 0 {
+		return fmt.Errorf("timeout must be positive")
+	}
+
+	return nil
+}

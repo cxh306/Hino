@@ -1,0 +1,138 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"hino/harness/runtime"
+)
+
+func renderEvent(
+	writer io.Writer,
+	event runtime.AgentEvent,
+) error {
+	switch event.Type {
+	case runtime.EventRunStarted:
+		_, err := fmt.Fprintf(
+			writer,
+			"[Agent] Run started: %s\n",
+			event.RunID,
+		)
+		return err
+
+	case runtime.EventModelStarted:
+		_, err := fmt.Fprintf(
+			writer,
+			"\n[Model %d] %s\n",
+			event.ModelCall,
+			event.Phase,
+		)
+		return err
+
+	case runtime.EventTextDelta:
+		_, err := fmt.Fprint(
+			writer,
+			event.Delta,
+		)
+		return err
+
+	case runtime.EventModelFinished:
+		_, err := fmt.Fprintf(
+			writer,
+			"\n[Model %d] finished: %s, tokens=%d\n",
+			event.ModelCall,
+			event.FinishReason,
+			event.Usage.TotalTokens(),
+		)
+		return err
+
+	case runtime.EventToolBatchStarted:
+		_, err := fmt.Fprintf(
+			writer,
+			"[Tools] executing: %s\n",
+			strings.Join(event.ToolNames, ", "),
+		)
+		return err
+
+	case runtime.EventToolBatchFinished:
+		_, err := fmt.Fprintf(
+			writer,
+			"[Tools] finished, errors=%d\n",
+			event.ToolErrorCount,
+		)
+		return err
+
+	case runtime.EventRunFinished:
+		_, err := fmt.Fprintln(
+			writer,
+			"\n[Agent] Run succeeded",
+		)
+		return err
+
+	case runtime.EventRunFailed:
+		_, err := fmt.Fprintf(
+			writer,
+			"\n[Agent] Run failed: status=%s, error=%s\n",
+			event.Status,
+			event.Error,
+		)
+		return err
+
+	default:
+		return nil
+	}
+}
+
+func renderResult(
+	stdout io.Writer,
+	stderr io.Writer,
+	result runtime.RunResult,
+	runErr error,
+) error {
+	// RunState 初始化失败时可能没有状态。
+	if result.Status != "" {
+		if err := renderStats(stderr, result); err != nil {
+			return errors.Join(runErr, err)
+		}
+	}
+
+	if runErr != nil {
+		return runErr
+	}
+
+	// stdout 只输出最终答案。
+	_, err := fmt.Fprintln(
+		stdout,
+		result.Answer,
+	)
+
+	return err
+}
+
+func renderStats(
+	writer io.Writer,
+	result runtime.RunResult,
+) error {
+	_, err := fmt.Fprintf(
+		writer,
+		"\n"+
+			"Status: %s\n"+
+			"Model calls: %d\n"+
+			"Tool calls: %d\n"+
+			"Input tokens: %d\n"+
+			"Output tokens: %d\n"+
+			"Total tokens: %d\n"+
+			"Duration: %s\n",
+		result.Status,
+		result.ModelCalls,
+		result.ToolCalls,
+		result.Usage.InputTokens,
+		result.Usage.OutputTokens,
+		result.Usage.TotalTokens(),
+		result.FinishedAt.Sub(result.StartedAt),
+	)
+
+	return err
+}

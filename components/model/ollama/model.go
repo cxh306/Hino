@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"hino/components/model"
 	"hino/components/model/openai"
 	"hino/schema"
 )
@@ -18,8 +17,6 @@ type Config struct {
 type OllamaModel struct {
 	client *openai.OpenAIModel
 }
-
-var _ model.ChatModel = (*OllamaModel)(nil)
 
 func NewOllamaModel(cfg Config) (*OllamaModel, error) {
 	if cfg.BaseURL == "" {
@@ -51,4 +48,12 @@ func (m *OllamaModel) Generate(
 	request schema.GenerateRequest,
 ) (*schema.GenerateResponse, error) {
 	return m.client.Generate(ctx, request)
+}
+
+func (m *OllamaModel) Stream(
+	ctx context.Context,
+	request schema.GenerateRequest,
+	onTextDelta func(string) error,
+) (*schema.GenerateResponse, error) {
+	return m.client.Stream(ctx, request, onTextDelta)
 }

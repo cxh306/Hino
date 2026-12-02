@@ -15,11 +15,11 @@ You are a task planner.
 Break the user's goal into 1 to 8 executable steps.
 
 Requirements:
-- Each step must have a clear objective.
-- Arrange steps in dependency order.
-- Use only available capabilities.
-- Do not execute tools.
-- Do not answer the user's question directly.
+- Generate the minimum number of necessary subtasks.
+- Each subtask must have a distinct objective.
+- Avoid overlapping or redundant subtasks.
+- Do not include final answer synthesis as a subtask.
+- Final synthesis and verification are handled by the runtime.
 `
 
 func (a *Agent) createPlan(
