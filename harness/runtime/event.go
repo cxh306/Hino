@@ -16,6 +16,7 @@ const (
 	EventToolBatchFinished EventType = "tool.batch_finished"
 	EventRunFinished       EventType = "run.finished"
 	EventRunFailed         EventType = "run.failed"
+	EventModelFailed       EventType = "model.failed"
 )
 
 type ModelPhase string

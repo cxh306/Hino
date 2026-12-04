@@ -38,6 +38,8 @@ type Config struct {
 	MaxToolCalls  int
 
 	Timeout time.Duration
+
+	PhaseModels map[string]string
 }
 
 func ParseConfig(args []string) (Config, error) {
@@ -141,12 +143,21 @@ func parseConfig(
 		"maximum run duration",
 	)
 
+	var phaseModels PhaseModelFlags
+
+	fs.Var(
+		&phaseModels,
+		"phase-model",
+		"override model for an agent phase (phase=model)",
+	)
+
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
 
 	config.APIKey = os.Getenv("OPENAI_API_KEY")
 	config.Prompt = strings.Join(fs.Args(), " ")
+	config.PhaseModels = phaseModels
 
 	if err := config.Validate(); err != nil {
 		return Config{}, err
@@ -166,6 +177,11 @@ func (c Config) Validate() error {
 			"unsupported mode: %s",
 			c.Mode,
 		)
+	}
+	for phase, modelName := range c.PhaseModels {
+		if err := validatePhaseModel(phase, modelName); err != nil {
+			return err
+		}
 	}
 
 	if strings.TrimSpace(c.Model) == "" {

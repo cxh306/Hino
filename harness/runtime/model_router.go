@@ -83,3 +83,7 @@ func isValidModelPhase(phase ModelPhase) bool {
 		return false
 	}
 }
+
+func (p ModelPhase) IsValid() bool {
+	return isValidModelPhase(p)
+}

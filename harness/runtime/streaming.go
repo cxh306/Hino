@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"hino/components/model"
+	"hino/framework/middleware"
 	"hino/schema"
 )
 
@@ -95,37 +96,90 @@ func (a *Agent) generate(
 	state *RunState,
 	request schema.GenerateRequest,
 	phase ModelPhase,
-) (*schema.GenerateResponse, error) {
+) (*schema.GenerateResponse, schema.TokenUsage, error) {
+	var usage schema.TokenUsage
+
 	chatModel, err := a.modelRouter.Resolve(phase)
 	if err != nil {
-		return nil, err
-	}
-	streamingModel, ok := chatModel.(model.StreamingChatModel)
-
-	if state.emitter == nil || !ok {
-		return chatModel.Generate(ctx, request)
+		return nil, usage, err
 	}
 
-	// 只输出 ReAct 和子任务执行过程。
-	// Planner、Synthesis、Verifier 等内部响应不实时输出。
-	if phase != PhaseReAct && phase != PhaseTask {
-		return chatModel.Generate(ctx, request)
-	}
+	_, supportsStreaming := chatModel.(model.StreamingChatModel)
 
-	modelCall := state.Budget().ModelCalls()
+	stream := state.emitter != nil &&
+		supportsStreaming &&
+		(phase == PhaseReAct || phase == PhaseTask)
 
-	return streamingModel.Stream(
-		ctx,
-		request,
-		func(delta string) error {
-			return state.emit(ctx, AgentEvent{
-				Type:      EventTextDelta,
-				Phase:     phase,
-				ModelCall: modelCall,
-				Delta:     delta,
-			})
-		},
+	primary := a.buildModelRunnable(
+		state,
+		chatModel,
+		phase,
+		string(phase)+".primary",
+		stream,
+		&usage,
 	)
+
+	// 真正的流式执行不允许透明重试和降级。
+	if stream {
+		response, err := primary.Invoke(ctx, request)
+
+		return response, usage, err
+	}
+
+	config := a.config.ModelExecution
+
+	// Retry 只包装主模型。
+	if config.Retry.MaxAttempts > 1 &&
+		config.Retry.ShouldRetry != nil {
+		retryConfig := config.Retry
+
+		retryConfig.ShouldRetry = func(err error) bool {
+			return canRecoverModelError(
+				ctx,
+				err,
+				config.Retry.ShouldRetry,
+			)
+		}
+
+		primary = middleware.Wrap(
+			primary,
+			middleware.WithRetry[
+				schema.GenerateRequest,
+				*schema.GenerateResponse,
+			](retryConfig),
+		)
+	}
+
+	// Fallback 位于 Retry 外层，备用模型最多调用一次。
+	if fallbackModel, ok := config.FallbackModels[phase]; ok &&
+		config.ShouldFallback != nil {
+		backup := a.buildModelRunnable(
+			state,
+			fallbackModel,
+			phase,
+			string(phase)+".fallback",
+			false,
+			&usage,
+		)
+
+		primary = middleware.Wrap(
+			primary,
+			middleware.WithFallback(
+				backup,
+				func(err error) bool {
+					return canRecoverModelError(
+						ctx,
+						err,
+						config.ShouldFallback,
+					)
+				},
+			),
+		)
+	}
+
+	response, err := primary.Invoke(ctx, request)
+
+	return response, usage, err
 }
 
 // emitRunTerminal 根据最终 RunStatus 发送终止事件。

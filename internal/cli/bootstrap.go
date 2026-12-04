@@ -28,7 +28,10 @@ Requirements:
 
 func BuildAgent(config Config) (*runtime.Agent, error) {
 	// 1. 创建模型。
-	chatModel, err := buildModel(config)
+	chatModel, phaseModels, err := buildModels(config)
+	if err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("build model: %w", err)
 	}
@@ -93,23 +96,72 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 				MaxModelCalls: config.MaxModelCalls,
 				MaxToolCalls:  config.MaxToolCalls,
 			},
+			PhaseModels: phaseModels,
 		},
 	)
 }
 
-func buildModel(config Config) (model.ChatModel, error) {
+func buildModels(
+	config Config,
+) (
+	model.ChatModel,
+	map[runtime.ModelPhase]model.ChatModel,
+	error,
+) {
 	factory, err := provider.NewBuiltinFactory()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return factory.Create(
-		provider.Config{
-			Provider: config.Provider,
-			Model:    config.Model,
-			BaseURL:  config.BaseURL,
-			APIKey:   config.APIKey,
-			Timeout:  config.Timeout,
-		},
+	modelConfig := provider.Config{
+		Provider: config.Provider,
+		Model:    config.Model,
+		BaseURL:  config.BaseURL,
+		APIKey:   config.APIKey,
+		Timeout:  config.Timeout,
+	}
+
+	defaultModel, err := factory.Create(modelConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	phaseModels := make(
+		map[runtime.ModelPhase]model.ChatModel,
+		len(config.PhaseModels),
 	)
+
+	// 当前 CLI 所有阶段共享 Provider 等连接配置，
+	// 因此可以按模型名称复用已创建的实例。
+	instances := map[string]model.ChatModel{
+		config.Model: defaultModel,
+	}
+
+	for phase, modelName := range config.PhaseModels {
+		if err := validatePhaseModel(phase, modelName); err != nil {
+			return nil, nil, err
+		}
+
+		chatModel, exists := instances[modelName]
+
+		if !exists {
+			phaseConfig := modelConfig
+			phaseConfig.Model = modelName
+
+			chatModel, err = factory.Create(phaseConfig)
+			if err != nil {
+				return nil, nil, fmt.Errorf(
+					"create model for phase %q: %w",
+					phase,
+					err,
+				)
+			}
+
+			instances[modelName] = chatModel
+		}
+
+		phaseModels[runtime.ModelPhase(phase)] = chatModel
+	}
+
+	return defaultModel, phaseModels, nil
 }

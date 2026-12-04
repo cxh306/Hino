@@ -20,7 +20,8 @@ type AgentConfig struct {
 	Temperature     float64
 	Budget          RunBudget
 
-	PhaseModels map[ModelPhase]model.ChatModel
+	PhaseModels    map[ModelPhase]model.ChatModel
+	ModelExecution ModelExecutionConfig
 }
 
 type Agent struct {
@@ -57,6 +58,12 @@ func NewAgent(
 	if err := config.Budget.Validate(); err != nil {
 		return nil, err
 	}
+
+	if err := config.ModelExecution.Validate(); err != nil {
+		return nil, err
+	}
+
+	config.ModelExecution = config.ModelExecution.Clone()
 
 	executor, err := tool.NewExecutor(
 		registry,
@@ -233,44 +240,33 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, err
 	}
 
-	// 2. 消费模型调用预算。
-	if err := state.Budget().ConsumeModelCall(); err != nil {
-		return schema.Message{}, false, err
-	}
-
-	modelCall := state.Budget().ModelCalls()
-
-	// 3. 发送 ModelStarted。
-	if err := state.emit(ctx, AgentEvent{
-		Type:      EventModelStarted,
-		Phase:     phase,
-		ModelCall: modelCall,
-	}); err != nil {
-		return schema.Message{}, false, err
-	}
-
-	// 4. 调用模型。
 	startedAt := time.Now()
 
-	response, err := a.generate(
+	response, usage, err := a.generate(
 		ctx,
 		state,
 		prepared,
 		phase,
 	)
+
 	if err != nil {
+		// 本轮尚未创建 StepRecord，但可能已经产生模型用量。
+		state.result.Usage.Add(usage)
+
 		return schema.Message{}, false, err
 	}
 
 	if response == nil {
-		return schema.Message{}, false, ErrInvalidModelResponse
+		state.result.Usage.Add(usage)
+
+		return schema.Message{}, false, ErrNilModelResponse
 	}
 
 	// 5. 创建 StepRecord。
 	step := StepRecord{
 		Message:      response.Message,
 		FinishReason: response.FinishReason,
-		Usage:        response.Usage,
+		Usage:        usage,
 		StartedAt:    startedAt,
 	}
 
@@ -283,17 +279,6 @@ func (a *Agent) executeTurn(
 			done = false
 		}
 	}()
-
-	// 6. 发送 ModelFinished。
-	if err := state.emit(ctx, AgentEvent{
-		Type:         EventModelFinished,
-		Phase:        phase,
-		ModelCall:    modelCall,
-		FinishReason: response.FinishReason,
-		Usage:        response.Usage,
-	}); err != nil {
-		return schema.Message{}, false, err
-	}
 
 	if err := ctx.Err(); err != nil {
 		return schema.Message{}, false, err
@@ -326,6 +311,7 @@ func (a *Agent) executeTurn(
 		toolNames = append(toolNames, call.Name)
 	}
 
+	modelCall := state.Budget().ModelCalls()
 	// 10. 发送 ToolBatchStarted。
 	if err := state.emit(ctx, AgentEvent{
 		Type:      EventToolBatchStarted,

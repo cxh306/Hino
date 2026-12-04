@@ -80,6 +80,17 @@ func renderEvent(
 		)
 		return err
 
+	case runtime.EventModelFailed:
+		_, err := fmt.Fprintf(
+			writer,
+			"[model.failed] phase=%s call=%d error=%s\n",
+			event.Phase,
+			event.ModelCall,
+			event.Error,
+		)
+
+		return err
+
 	default:
 		return nil
 	}
