@@ -10,16 +10,18 @@ import (
 )
 
 const plannerPrompt = `
-You are a task planner.
+Plan the work needed to satisfy the user's goal. Return JSON in the supplied schema, with 1 to 8 executable steps. Write them in the language of the original goal.
 
-Break the user's goal into 1 to 8 executable steps.
+- Default to one step. Keep the checks for a single outcome together even when they require several tool calls. For a service startup diagnosis, one step can read the requested configuration and log, check the configured port, and record the evidence.
+- Split only when the user needs distinct outcomes that cannot be investigated together. Include each requested check once and plan with the listed tools.
+- Leave final analysis, synthesis and verification to the runtime.
+`
 
-Requirements:
-- Generate the minimum number of necessary subtasks.
-- Each subtask must have a distinct objective.
-- Avoid overlapping or redundant subtasks.
-- Do not include final answer synthesis as a subtask.
-- Final synthesis and verification are handled by the runtime.
+const replanInstructions = `
+Use verification feedback to plan only what remains unresolved. Check earlier reports against tool results when available.
+- Reuse successful checks. Repeat a check only to correct a failure, resolve conflicting evidence or obtain an explicitly needed fresh observation.
+- If an earlier action may have changed state, check its outcome before retrying.
+- If only the interpretation needs correction, request one step that reassesses existing evidence without new tool calls. When a check is unavailable, use the step to identify the limitation instead of repeating the same attempt.
 `
 
 func (a *Agent) createPlan(
@@ -32,6 +34,9 @@ func (a *Agent) createPlan(
 	var systemPrompt strings.Builder
 
 	systemPrompt.WriteString(plannerPrompt)
+	if phase == PhaseReplan {
+		systemPrompt.WriteString(replanInstructions)
+	}
 	systemPrompt.WriteString("\nAvailable tools:\n")
 
 	for _, info := range toolInfos {
