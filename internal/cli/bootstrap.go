@@ -2,10 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"hino/components/model/provider"
 
 	"hino/components/model"
-	"hino/components/model/ollama"
-	"hino/components/model/openai"
 	"hino/components/structured"
 	"hino/components/tool"
 	"hino/components/tool/builtin"
@@ -99,30 +98,18 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 }
 
 func buildModel(config Config) (model.ChatModel, error) {
-	switch config.Provider {
-	case ProviderOpenAI:
-		return openai.NewOpenAIModel(
-			openai.Config{
-				BaseURL: config.BaseURL,
-				APIKey:  config.APIKey,
-				Model:   config.Model,
-				Timeout: config.Timeout,
-			},
-		)
-
-	case ProviderOllama:
-		return ollama.NewOllamaModel(
-			ollama.Config{
-				BaseURL: config.BaseURL,
-				Model:   config.Model,
-				Timeout: config.Timeout,
-			},
-		)
-
-	default:
-		return nil, fmt.Errorf(
-			"unsupported provider: %s",
-			config.Provider,
-		)
+	factory, err := provider.NewBuiltinFactory()
+	if err != nil {
+		return nil, err
 	}
+
+	return factory.Create(
+		provider.Config{
+			Provider: config.Provider,
+			Model:    config.Model,
+			BaseURL:  config.BaseURL,
+			APIKey:   config.APIKey,
+			Timeout:  config.Timeout,
+		},
+	)
 }

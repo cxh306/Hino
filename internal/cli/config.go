@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -155,15 +156,9 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
-	switch c.Provider {
-	case ProviderOpenAI, ProviderOllama:
-	default:
-		return fmt.Errorf(
-			"unsupported provider: %s",
-			c.Provider,
-		)
+	if strings.TrimSpace(c.Provider) == "" {
+		return errors.New("provider is required")
 	}
-
 	switch c.Mode {
 	case ModeReAct, ModePlanned:
 	default:
