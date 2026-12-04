@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"context"
-
 	"hino/components/model"
 	"hino/schema"
 )
@@ -97,16 +96,20 @@ func (a *Agent) generate(
 	request schema.GenerateRequest,
 	phase ModelPhase,
 ) (*schema.GenerateResponse, error) {
-	streamingModel, ok := a.model.(model.StreamingChatModel)
+	chatModel, err := a.modelRouter.Resolve(phase)
+	if err != nil {
+		return nil, err
+	}
+	streamingModel, ok := chatModel.(model.StreamingChatModel)
 
 	if state.emitter == nil || !ok {
-		return a.model.Generate(ctx, request)
+		return chatModel.Generate(ctx, request)
 	}
 
 	// 只输出 ReAct 和子任务执行过程。
 	// Planner、Synthesis、Verifier 等内部响应不实时输出。
 	if phase != PhaseReAct && phase != PhaseTask {
-		return a.model.Generate(ctx, request)
+		return chatModel.Generate(ctx, request)
 	}
 
 	modelCall := state.Budget().ModelCalls()

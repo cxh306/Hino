@@ -19,14 +19,16 @@ type AgentConfig struct {
 	MaxOutputTokens int
 	Temperature     float64
 	Budget          RunBudget
+
+	PhaseModels map[ModelPhase]model.ChatModel
 }
 
 type Agent struct {
-	model      model.ChatModel
-	registry   *tool.Registry
-	executor   *tool.Executor
-	contextMgr *contextmgr.Manager
-	config     AgentConfig
+	modelRouter *PhaseModelRouter
+	registry    *tool.Registry
+	executor    *tool.Executor
+	contextMgr  *contextmgr.Manager
+	config      AgentConfig
 
 	schemaRegistry *structured.SchemaRegistry
 }
@@ -36,8 +38,8 @@ func NewAgent(
 	registry *tool.Registry,
 	executorConfig tool.ExecutorConfig,
 	contextMgr *contextmgr.Manager,
-	config AgentConfig,
 	schemaRegistry *structured.SchemaRegistry,
+	config AgentConfig,
 ) (*Agent, error) {
 	if chatModel == nil ||
 		registry == nil ||
@@ -64,8 +66,15 @@ func NewAgent(
 		return nil, err
 	}
 
+	modelRouter, err := NewPhaseModelRouter(
+		chatModel,
+		config.PhaseModels,
+	)
+	if err != nil {
+		return nil, err
+	}
 	return &Agent{
-		model:          chatModel,
+		modelRouter:    modelRouter,
 		registry:       registry,
 		executor:       executor,
 		contextMgr:     contextMgr,

@@ -84,6 +84,7 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 			MaxConcurrent: 4,
 		},
 		manager,
+		schemaRegistry,
 		runtime.AgentConfig{
 			SystemPrompt:    diagnosticPrompt,
 			MaxOutputTokens: config.MaxOutputTokens,
@@ -93,7 +94,6 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 				MaxToolCalls:  config.MaxToolCalls,
 			},
 		},
-		schemaRegistry,
 	)
 }
 

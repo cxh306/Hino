@@ -173,13 +173,13 @@ func newTestAgent(
 			MaxConcurrent: 2,
 		},
 		manager,
+		structured.NewSchemaRegistry(),
 		AgentConfig{
 			SystemPrompt:    "You are a diagnostic agent.",
 			MaxOutputTokens: 64,
 			Temperature:     0,
 			Budget:          budget,
 		},
-		structured.NewSchemaRegistry(),
 	)
 	if err != nil {
 		t.Fatal(err)
