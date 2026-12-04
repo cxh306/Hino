@@ -1,153 +1,140 @@
-# Design Decisions
+# V0.2 Design Decisions
 
-本文记录 AetherAgent V0.1 的核心架构决策及设计取舍。
+## ADR-08：泛型 Runnable
 
-## ADR-001: Unified Model Interface
+### Decision
 
-Problem:
-不同模型 Provider 存在协议差异。
+使用 Runnable[I, O] 作为统一组件执行协议。
 
-Decision:
-定义统一 ChatModel 接口，并通过 Adapter
-完成协议转换。
+### Reason
 
-Trade-off:
-需要维护各 Provider 的兼容性，
-但 Runtime 不需要感知协议细节。
+保持组件输入输出的编译期类型安全，
+避免通过 any 和运行时类型断言组织执行流程。
 
-## ADR-002: Optional Streaming Interface
+### Trade-off
 
-Problem:
-并非所有模型都支持 Streaming。
+异构组件的复杂编排需要显式类型转换。
 
-Decision:
-独立定义 StreamingChatModel 接口，
-通过类型断言进行能力检测。
+## ADR-09：函数式 Middleware
 
-Trade-off:
-非流式模型可以继续运行，
-但降级时不会产生实时 TextDelta。
+### Decision
 
-## ADR-003: Generic Tool
+使用函数式 Middleware 包装 Runnable。
 
-Problem:
-工具参数解析、校验和结果编码存在重复代码。
+### Reason
 
-Decision:
-通过 Go Generics 封装公共执行流程。
+将超时、观测、重试及降级等横切能力
+与组件核心执行逻辑解耦。
 
-Trade-off:
-工具输入输出需要满足 JSON 编解码约束。
+### Trade-off
 
-## ADR-004: Schema Registry
+Middleware 的包装顺序会影响执行语义。
 
-Problem:
-重复生成和编译 JSON Schema 会产生额外开销。
+## ADR-10：Framework 不依赖 Harness
 
-Decision:
-使用 reflect.Type 作为缓存 Key，
-通过 sync.Map 和 sync.Once 管理 Schema。
+### Decision
 
-Trade-off:
-缓存生命周期与 Registry 实例绑定，
-暂不支持主动淘汰。
+通用 Framework 不引用 Agent Runtime。
 
-## ADR-005: Recoverable Tool Errors
+### Reason
 
-Problem:
-工具参数错误不应该直接导致 Agent 失败。
+保持清晰的依赖方向，避免循环依赖，
+使 Framework 能够独立复用。
 
-Decision:
-将可恢复错误转换为 ToolResult，
-由模型根据错误反馈重新决策。
+## ADR-11：显式 Provider 注册
 
-Trade-off:
-可能增加模型调用次数，
-需要 RunBudget 防止无限重试。
+### Decision
 
-## ADR-006: Global Run Budget
+使用实例级 Provider Registry 和 Model Factory。
 
-Problem:
-Agent Loop 和 Replanning 可能不断调用模型与工具。
+### Reason
 
-Decision:
-所有执行阶段共享同一个 BudgetTracker。
+避免全局状态与隐式 init 注册，
+支持独立测试及供应商扩展。
 
-Trade-off:
-当前主要限制调用次数，
-尚未提供精确的累计 Token 或金额预算。
+### Trade-off
 
-## ADR-007: Turn-based Context Reduction
+调用方需要显式初始化模型工厂。
 
-Problem:
-历史消息持续增长可能超过 Context Window。
+## ADR-12：模型选择与执行分离
 
-Decision:
-优先按完整用户 Turn 裁剪历史消息，
-避免破坏 Assistant ToolCall 与 ToolResult 的关联。
+### Decision
 
-Trade-off:
-历史任务中的有效证据可能被移除，
-尚未实现摘要与长期 Memory。
+PhaseModelRouter 只负责返回 ChatModel 实例。
 
-## ADR-008: Shared Runtime
+### Reason
 
-Problem:
-ReAct、Planning 和 Streaming 存在重复执行逻辑。
+保留 StreamingChatModel 等原始模型能力，
+避免同步 Runnable 抽象造成能力丢失。
 
-Decision:
-通过 executeTurn 共享模型调用、
-预算管理和工具执行流程。
+## ADR-13：单次模型执行预算检查
 
-Trade-off:
-随着执行模式增加，Runtime 可能逐渐复杂，
-后续需要进一步组件化。
+### Decision
 
-## ADR-009: Verification and Replanning
+将模型预算检查下沉至每次模型执行入口。
 
-Problem:
-模型生成的答案可能缺乏证据或遗漏目标。
+### Reason
 
-Decision:
-引入独立的核验阶段，
-核验失败时执行有限次数的 Replanning。
+避免 Retry 和 Fallback 绕过执行预算。
 
-Trade-off:
-增加推理成本和执行延迟，
-且 LLM Verifier 不能保证事实正确性。
+### Trade-off
 
-## ADR-010: Event and Result Separation
+ModelCalls 与 StepRecord 数量不再保持一一对应。
 
-Problem:
-实时执行事件与最终结果具有不同生命周期。
+## ADR-14：禁止透明 Streaming 重试
 
-Decision:
-分别使用 Event Channel 与 Result Channel。
+### Decision
 
-Trade-off:
-调用方需要正确消费事件，
-并管理 Context 生命周期。
+真正进入 Streaming 时禁用 Retry 和 Fallback。
 
-## ADR-011: Bounded Event Channel
+### Reason
 
-Problem:
-无限事件队列可能导致内存持续增长。
+已经对外输出的 TextDelta 无法直接撤销，
+透明重试可能产生重复内容及执行语义混乱。
 
-Decision:
-使用有界 Channel 和背压机制。
+### Trade-off
 
-Trade-off:
-慢消费者可能降低执行速度，
-因此必须支持 Context 取消。
+流式请求发生临时异常时可能直接失败。
 
-## ADR-012: Explicit Execution Mode
+## ADR-15：区分逻辑步骤与实际调用
 
-Problem:
-自动选择执行策略需要额外的模型决策。
+### Decision
 
-Decision:
-V0.1 由调用方显式选择 ReAct 或 Planning。
+ModelCall 表示经过预算准入的模型执行。
 
-Trade-off:
-缺少自动路由能力，
-但行为更容易理解、验证和调试。
+StepRecord 表示 Agent 的逻辑执行步骤。
+
+### Reason
+
+模型调用可能经历多次重试及降级，
+但最终只产生一个有效的逻辑执行结果。
+
+## ADR-16：配置防御性复制
+
+### Decision
+
+构造阶段复制路由 Map 和 Callback Slice。
+
+### Reason
+
+防止外部修改配置影响运行中的组件。
+
+### Trade-off
+
+当前仅复制容器，不复制内部模型实例及闭包状态。
+模型和 Callback 自身仍需保证并发安全。
+
+## ADR-17：保留原有 Agent Loop
+
+### Decision
+
+暂不将 ReAct 和 Plan-and-Execute 强制转换为 Chain。
+
+### Reason
+
+Agent Runtime 包含动态工具调用、预算、
+生命周期以及复杂的执行控制。
+
+简单 Chain 不适合表达全部运行时行为。
+
+后续通过 Graph Engine 扩展复杂任务编排能力。

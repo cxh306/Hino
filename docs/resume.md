@@ -1,53 +1,48 @@
-# 项目经历
+# AetherAgent — Go Agent Framework & Harness
 
-## AetherAgent — Go Agent Framework & Harness
+## 项目描述
 
-项目介绍：
+从零设计并实现轻量级 Go Agent Framework & Harness，
+构建统一模型协议、组件编排、工具执行及运行时治理体系，
+通过确定性工程机制提升 Agent 执行的可靠性、
+可扩展性与可控性。
 
-基于 Go 自主设计并实现的 Agent Framework 与 Harness，
-支持多模型协议适配、工具调用、结构化输出、任务规划、
-流式执行、上下文管理与结果核验，并通过服务诊断场景
-验证完整 Agent 执行链路。
+## 项目亮点
 
-技术栈：
+### 1. 模型协议抽象与多模型路由
 
-Go、Generics、Reflection、JSON Schema、SSE、
-OpenAI API、Ollama、Context、Goroutine、Channel。
+设计统一 ChatModel 接口及 Message、ToolCall、
+TokenUsage 数据协议，适配 OpenAI 和 Ollama；
+基于 Provider Registry 与 Factory 实现模型实例管理，
+支持 Planning、Execution、Verification 等阶段
+的独立模型选择。
 
-## 核心工作
+### 2. 通用组件编排框架
 
-- 自主设计统一 ChatModel 抽象及 OpenAI、Ollama
-  协议适配层，实现 Tool Calling、Structured Output
-  与 SSE Streaming，通过 Delta Aggregator 完成
-  增量文本及工具参数聚合。
+基于 Go 泛型设计 Runnable 统一执行协议，
+将 Model、Tool 和 Agent 适配为可组合组件，
+实现 Chain、Parallel、Router 等编排机制，
+通过函数式 Middleware 解耦组件执行与横切能力。
 
-- 基于 Go Generics 构建通用工具框架，设计
-  SchemaRegistry、ToolRegistry 和 ToolExecutor，
-  利用 sync.Map 与 sync.Once 缓存 Schema，
-  支持参数校验、受控并发、超时控制及异常恢复。
+### 3. 工具框架与结构化输出
 
-- 构建统一 Agent Runtime，实现 ReAct 和
-  Plan-and-Execute 双执行模式，支持任务规划、
-  子任务执行、证据汇总、结果核验与有限次数重新规划，
-  通过全局 RunBudget 控制模型及工具调用次数。
+基于 Go 泛型与反射实现强类型工具封装、
+JSON Schema 自动生成及编译缓存，
+构建 Tool Registry 与 Executor，
+支持参数校验、并发控制及结构化错误反馈。
 
-- 实现 Token Estimation、Context Budget、
-  历史消息裁剪及 Agent Event System，利用有界 Channel、
-  背压机制和 Context 取消实现流式执行及生命周期管理。
+### 4. Agent Runtime 与任务决策
 
-- 针对真实模型运行中的冗余规划、重复工具调用及
-  上下文膨胀进行优化。在 Qwen3:8B 服务诊断场景的
-  探索性实验中，累计 Token 消耗由 24547 降至 11202，
-  端到端执行耗时由 144.56s 降至 76.92s。
+实现 ReAct、Plan-and-Execute、
+结果验证及有限重规划机制，
+结合 Run/Step 生命周期管理、Token Budget、
+上下文裁剪与 Context 取消，
+实现可控的多轮模型及工具执行。
 
-## 项目状态
+### 5. 运行时可靠性与可观测性
 
-V0.1: Mini Agent
-
-后续演进方向：
-
-- Agent Framework
-- Graph Engine
-- Agent Harness
-- Production Runtime
-- Coding Agent
+构建 Callback、Timeout、Retry、Fallback
+及流式事件体系，将执行预算检查下沉至
+单次模型调用边界，防止异常恢复绕过资源限制，
+通过实际模型调用与逻辑执行步骤分离，
+保证运行时统计及执行语义的一致性。

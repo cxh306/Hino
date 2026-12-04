@@ -1,199 +1,76 @@
-# Known Limitations
+# AetherAgent Limitations
 
-本文记录 V0.1 的已知问题以及后续架构演进方向。
+## Current Version
 
-## L01 - Single Model Architecture
+V0.2.0
 
-Current:
-Planner、Executor、Synthesis、Verifier 共用同一个模型。
+## Graph Execution
 
-Problem:
-无法针对不同阶段平衡推理质量、成本与延迟。
-
-Solution:
-Model Routing / Phase-specific Model Selection
-
-Target: V0.2
-
-## L02 - Runtime Coupling
-
-Current:
-Agent Runtime 内部直接组织各个执行阶段。
-
-Problem:
-组件难以独立组合、扩展和复用。
-
-Solution:
-Runnable / Middleware / Component Composition
-
-Target: V0.2
-
-## L03 - Insufficient Execution Tracing
-
-Current:
-CLI 主要展示执行事件和最终统计。
-
-Problem:
-不方便定位具体模型请求、工具结果和阶段耗时。
-
-Solution:
-Callback / Tracing / Observability
-
-Target: V0.2 - V0.5
-
-## L04 - Sequential Task Execution
-
-Current:
-Planning Agent 按顺序执行所有子任务。
-
-Problem:
-无法利用独立任务之间的并行机会。
-
-Solution:
-Graph Engine / DAG Scheduler
+- 缺少 Graph Engine。
+- 缺少 DAG 依赖关系管理。
+- 缺少依赖感知的并发节点调度。
+- Planner 子任务仍以串行执行为主。
+- 缺少节点级上下文及运行状态隔离。
 
 Target: V0.3
 
-## L05 - Shared Task Context
+## Context Management
 
-Current:
-所有子任务共享全局执行历史。
-
-Problem:
-任务之间相互干扰，输入上下文不断膨胀。
-
-Solution:
-Context Isolation / Graph State
-
-Target: V0.3
-
-## L06 - Redundant Context
-
-Current:
-History 与 Completed Reports 重复包含任务信息。
-
-Problem:
-产生额外输入 Token 消耗。
-
-Solution:
-Context Engineering / Reduction / Summarization
+- TokenCounter 仍采用近似估算。
+- 缺少工具结果压缩。
+- 缺少上下文摘要机制。
+- 缺少长文本及 Artifact Offloading。
+- 多模型共享 ContextManager。
+- 缺少长期 Memory 管理。
 
 Target: V0.4
 
-## L07 - Redundant Planning
+## Tool Governance
 
-Current:
-Planner 可能生成重复或不必要的子任务。
-
-Problem:
-增加模型调用次数和执行延迟。
-
-Solution:
-Dynamic Planning / Task State / Evidence Reuse
+- 缺少动态工具作用域。
+- 缺少细粒度工具权限治理。
+- 缺少 MCP 集成。
+- 缺少 Skills 渐进式加载。
+- 缺少更加严格的执行证据管理。
 
 Target: V0.4
 
-## L08 - Tool Scope
+## Model Execution
 
-Current:
-子任务默认可以访问所有已注册工具。
+- 模型路由采用静态阶段配置。
+- 缺少动态模型能力评分。
+- 缺少模型级上下文预算配置。
+- 缺少跨 Agent 的全局预算。
+- 无法精确统计未返回 Usage 的失败请求。
+- Streaming 不支持透明重试及降级。
+- 无法约束第三方 SDK 内部的隐式 HTTP 重试。
 
-Problem:
-模型可能超出当前子任务的执行范围。
+## Runtime
 
-Solution:
-Tool Scope / Permission
-
-Target: V0.4
-
-## L09 - Verification Reliability
-
-Current:
-主要使用 LLM 判断最终答案是否正确。
-
-Problem:
-Verifier 可能错误接受事实不准确的答案。
-
-Solution:
-Deterministic Verification / Evidence Validation
-
-Target: V0.4
-
-## L10 - Limited Tool Security
-
-Current:
-工具主要依赖参数校验、目录限制与超时控制。
-
-Problem:
-未来接入文件修改和命令执行时，需要更完整的安全机制。
-
-Solution:
-Sandbox / Permission / Approval
-
-Target: V0.4
-
-## L11 - No Persistent Session
-
-Current:
-RunState 仅保存在内存中。
-
-Problem:
-进程退出后无法继续历史会话。
-
-Solution:
-Session Store / History Persistence
+- 缺少 Session 持久化。
+- 缺少 Checkpoint Store。
+- 缺少中断恢复机制。
+- 缺少完整分布式调用链追踪。
+- 缺少持久化运行时事件。
 
 Target: V0.5
 
-## L12 - No Checkpoint
+## Evaluation
 
-Current:
-任务中断后需要重新执行。
-
-Problem:
-复杂长任务无法从中间状态恢复。
-
-Solution:
-Checkpoint / Resume / Idempotency
+- 缺少标准化 Agent Evaluation 数据集。
+- 缺少自动任务成功率统计。
+- 缺少多模型策略效果评估。
+- 模型自我验证不能完全保证结果正确性。
+- 缺少模型推理成本的精确核算。
 
 Target: V0.5
 
-## L13 - Limited Evaluation
+## Application
 
-Current:
-主要依赖单元测试和人工观察真实模型执行结果。
-
-Problem:
-无法持续量化任务成功率及答案质量。
-
-Solution:
-Agent Evaluation / Dataset / Deterministic Assertions
-
-Target: V0.5
-
-## L14 - Approximate Token Counting
-
-Current:
-通过启发式方法估算输入 Token。
-
-Problem:
-估算结果可能与实际模型 Tokenizer 存在偏差。
-
-Solution:
-Provider-aware Token Counter
-
-Target: V0.4
-
-## L15 - Limited Application Scope
-
-Current:
-主要应用场景为服务诊断。
-
-Problem:
-尚不具备完整 Coding Agent 能力。
-
-Solution:
-Code Search / File Editing / Command Execution /
-Test Execution / Agent Skills
+- 当前主要支持服务故障诊断场景。
+- 缺少完整 Coding Agent 工具集。
+- 缺少文件编辑及代码搜索能力。
+- 缺少受控命令执行。
+- 缺少代码修改后的自动验证流程。
 
 Target: V1.0

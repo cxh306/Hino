@@ -1,215 +1,265 @@
 # AetherAgent Architecture
 
-## 1. Design Goals
+## 1. 架构目标
 
-AetherAgent 的核心目标：
+构建轻量级、类型安全、可组合、可治理的 Go Agent
+Framework & Harness。
 
-1. 屏蔽不同模型 Provider 的协议差异。
-2. 将模型推理与工具执行解耦。
-3. 控制 Agent 的执行过程与资源消耗。
-4. 支持不同 Agent 执行策略。
-5. 提供实时事件与执行状态。
-6. 为后续组件化、Graph Engine 和 Agent Harness 演进提供基础。
+通过统一协议及确定性工程机制降低 Agent 系统的
+开发复杂度，提高执行可靠性与可扩展性。
 
-## 2. Architecture Layers
+## 2. 架构分层
 
-### Application Layer
+```text
+Application
+    |
+    v
+Harness
+    |
+    v
+Framework
+    |
+    v
+Components
+    |
+    v
+Schema
+```
 
-负责：
+上述结构为逻辑分层，并不要求所有调用逐层转发。
 
-- CLI 参数解析
-- 配置管理
-- 组件依赖组装
-- 执行模式选择
-- Event 渲染
-- 最终结果输出
+## 3. Schema
 
-Application Layer 是业务与框架的边界。
+定义统一的数据交换协议：
 
-### Model Layer
+- Message
+- ToolCall
+- ToolInfo
+- ToolResult
+- GenerateRequest
+- GenerateResponse
+- TokenUsage
+- ResponseFormat
 
-负责：
+Schema 不依赖上层组件及运行时。
 
-- 统一模型输入输出协议
+## 4. Components
+
+### 4.1 Model
+
+负责模型调用协议抽象与供应商适配。
+
+核心能力：
+
+- ChatModel
+- StreamingChatModel
 - OpenAI Adapter
 - Ollama Adapter
-- 非流式模型调用
-- 流式模型调用
-- SSE 解析与 Delta 聚合
+- Provider Registry
+- Model Factory
 
-Runtime 依赖 ChatModel 接口，而不是具体 Provider。
+Provider 负责创建模型实例，ChatModel 负责实际推理。
 
-### Structured Output
+### 4.2 Tool
 
-负责：
+负责工具定义、注册及执行。
 
-- Go Type 到 JSON Schema 的转换
-- JSON Schema 编译
-- Schema 缓存
-- JSON 解析
-- 输出结构校验
+核心能力：
 
-SchemaRegistry 通过 sync.Map 与 sync.Once
-避免同一类型的 Schema 被重复生成和编译。
-
-### Tool System
-
-负责：
-
-- 工具定义
-- 工具注册与发现
-- 工具参数校验
-- 工具执行
+- GenericTool
+- Tool Registry
+- Tool Executor
+- 参数校验
 - 并发控制
-- 超时取消
-- 错误反馈
+- 结构化错误反馈
+- Context 取消
 
-GenericTool 将公共执行逻辑与业务 Handler 解耦。
+### 4.3 Structured Output
 
-### Context Engineering
+负责结构化数据生成与校验。
 
-负责：
+核心能力：
 
-- Token 数量估算
-- 输入与输出预算管理
-- 历史消息裁剪
-- Context Window 约束
+- JSON Schema 自动生成
+- Schema 编译缓存
+- JSON Schema Validation
+- 强类型结果解析
 
-当前版本使用估算 Token Counter，
-不保证与 Provider 的实际 Tokenizer 完全一致。
+## 5. Framework
 
-### Agent Runtime
+Framework 提供独立于 Agent Runtime 的通用执行能力。
 
-负责：
+### 5.1 Runnable
 
-- Agent 执行策略
-- Run 生命周期
-- 模型调用
+统一组件执行协议。
+
+```go
+type Runnable[I, O any] interface {
+    Invoke(ctx context.Context, input I) (O, error)
+}
+```
+
+Model、Tool 和 Agent 可以通过 Adapter 接入 Runnable。
+
+### 5.2 Composition
+
+支持三种基础组件编排方式：
+
+| Component | Behavior |
+|-----------|----------|
+| Chain     | 串行执行 |
+| Parallel  | 并行执行 |
+| Router    | 条件选择 |
+
+### 5.3 Middleware
+
+通过函数式包装扩展组件执行能力。
+
+包括：
+
+- Timing
+- Timeout
+- Retry
+- Fallback
+- Callback
+
+Middleware 不依赖具体业务组件及 RunState。
+
+## 6. Harness
+
+Harness 负责管理 Agent 的执行过程。
+
+### 6.1 Agent Runtime
+
+支持 ReAct 和 Plan-and-Execute 两种执行模式。
+
+Runtime 负责：
+
+- 模型执行
 - 工具调用
-- 执行状态管理
-- 全局预算管理
-- 执行事件发送
+- 消息更新
+- 任务规划
+- 结果验证
+- 有限重规划
 
-## 3. ReAct Execution
+### 6.2 RunState
 
-```mermaid
-flowchart TD
-    Start --> PrepareContext
-    PrepareContext --> ModelBudget
-    ModelBudget --> Generate
-    Generate --> Decision{Finish Reason}
+每次 Agent Run 独立创建 RunState。
 
-    Decision -->|tool_calls| ToolBudget
-    ToolBudget --> ExecuteTools
-    ExecuteTools --> AppendHistory
-    AppendHistory --> PrepareContext
+负责管理：
 
-    Decision -->|stop| Finish
-    Decision -->|error| Failed
+- RunStatus
+- StepRecord
+- History
+- TokenUsage
+- ModelCalls
+- ToolCalls
+
+### 6.3 BudgetTracker
+
+负责限制模型调用次数及工具调用次数。
+
+所有阶段共享当前 Run 的执行预算。
+
+Retry 和 Fallback 必须经过相同的预算检查。
+
+### 6.4 ContextManager
+
+负责上下文窗口及输出预算管理。
+
+通过完整对话轮次裁剪历史消息，
+避免破坏工具调用与工具响应的关联关系。
+
+### 6.5 PhaseModelRouter
+
+负责根据 ModelPhase 选择 ChatModel。
+
+支持：
+
+- 默认模型
+- 阶段级模型覆盖
+- 合法阶段校验
+- 静态路由配置
+- Streaming 能力保留
+
+### 6.6 ModelExecution
+
+负责将 Framework 执行策略接入 Agent Runtime。
+
+```text
+PhaseModelRouter
+    |
+    v
+Fallback
+    |
+    +-- Retry
+    |     |
+    |     v
+    |   Budget Admission
+    |     |
+    |     v
+    |   ModelStarted
+    |     |
+    |     v
+    |   Callback / Timeout
+    |     |
+    |     v
+    |   Primary Model
+    |
+    +-- Budget Admission
+          |
+          v
+        ModelStarted
+          |
+          v
+        Callback / Timeout
+          |
+          v
+        Backup Model
 ```
 
-ReAct Runtime 将工具结果反馈给模型，
-由模型动态决定下一步操作。
+每次模型执行完成后发送 ModelFinished 或 ModelFailed。
 
-工具参数错误与普通工具执行错误可以作为 ToolResult
-反馈给模型，而不必立即终止整个 Run。
+每次模型调用均独立消耗预算。
 
-## 4. Plan-and-Execute
+真正进入 Streaming 时不启用透明 Retry 和 Fallback。
 
-```mermaid
-flowchart TD
-    Start --> Planner
-    Planner --> ExecutePlan
-    ExecutePlan --> Synthesis
-    Synthesis --> Verifier
+### 6.7 AgentEvent
 
-    Verifier -->|Passed| Success
-    Verifier -->|Rejected| ReplanBudget
+负责对外传递 Agent 执行生命周期信息。
 
-    ReplanBudget -->|Available| Replanner
-    Replanner --> ExecutePlan
+包括：
 
-    ReplanBudget -->|Exceeded| Failed
-```
+- run.started
+- model.started
+- model.finished
+- model.failed
+- model.text_delta
+- tool.batch_started
+- tool.batch_finished
+- run.finished
+- run.failed
 
-Planner：
-将复杂目标拆分为可执行任务。
+## 7. Framework 与 Harness 的边界
 
-Executor：
-使用 ReAct Loop 执行单个子任务。
+Framework 提供通用执行机制。
 
-Synthesis：
-综合子任务报告与工具证据，生成候选答案。
+Harness 决定执行机制的使用条件，并负责运行时治理。
 
-Verifier：
-检查候选答案是否满足原始目标以及证据要求。
+Framework 不依赖 Agent Runtime。
 
-Replanner：
-根据核验反馈生成补充计划。
+Harness 可以复用 Framework 能力，但不要求所有
+Agent 逻辑都必须转换为 Runnable 或 Chain。
 
-所有阶段共享全局 RunBudget。
+## 8. V0.3 演进方向
 
-Verifier 的判断仍然具有模型不确定性，
-核验通过不代表答案一定正确。
+引入 Graph Engine，支持：
 
-## 5. Streaming Runtime
-
-```mermaid
-flowchart TD
-    Run --> SharedRuntime
-    RunStream --> SharedRuntime
-    RunPlanned --> SharedRuntime
-    RunPlannedStream --> SharedRuntime
-
-    SharedRuntime --> ExecuteTurn
-    ExecuteTurn --> Generate
-    ExecuteTurn --> Stream
-
-    Stream --> DeltaAggregator
-    Stream --> EventEmitter
-
-    EventEmitter --> EventChannel
-    SharedRuntime --> ResultChannel
-```
-
-同步和流式执行共享 Runtime。
-
-Event Channel 用于实时通知。
-Result Channel 用于返回最终执行结果。
-
-只有 ReAct 和 Task 阶段默认产生 TextDelta。
-规划、汇总与核验阶段的内部响应不会直接作为文本流输出。
-
-## 6. Lifecycle Management
-
-Run 生命周期：
-
-- Created
-- Running
-- Succeeded
-- Failed
-- Canceled
-- BudgetExceeded
-
-RunState 保存执行历史、StepRecord、
-TokenUsage 和最终执行状态。
-
-## 7. Concurrency Model
-
-- 单个 Run 由一个 Runtime Goroutine 驱动。
-- 独立且允许并发的工具可以受控并发执行。
-- Event Channel 使用有界缓冲区。
-- Result Channel 容量为 1。
-- 消费者提前停止读取事件时必须取消 Context。
-- Context 取消后，终止事件不保证送达。
-
-最终 RunResult 是执行状态的权威记录。
-
-## 8. Dependency Principles
-
-- Runtime 不依赖具体模型 Provider。
-- Runtime 不依赖具体业务工具。
-- Model Adapter 不依赖 Agent Runtime。
-- Tool 不负责 Agent 调度。
-- Event System 不负责展示。
-- CLI 负责所有应用层依赖组装。
+- Node / Edge
+- DAG Validation
+- Topological Sort
+- Dependency-aware Scheduling
+- Concurrent Node Execution
+- Conditional Branch
+- Node State Isolation
+- Result Aggregation

@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.2.0]
+
+### Added
+
+- Generic Runnable execution abstraction.
+- Model and Tool component adapters.
+- Agent component adapter.
+- Sequential component composition.
+- Concurrent component composition.
+- Conditional component routing.
+- Function-based middleware.
+- Timing and timeout middleware.
+- Component lifecycle callbacks.
+- Retry and Fallback middleware.
+- Model Provider Registry.
+- Model Factory.
+- Phase-based Model Routing.
+- Runtime model execution policies.
+- Per-attempt model budget enforcement.
+- Model execution failure events.
+- CLI phase model configuration.
+
+### Changed
+
+- Refactored CLI model initialization.
+- Integrated framework policies into Agent Runtime.
+- Moved model budget checks to per-attempt execution.
+- Separated model attempts from logical execution steps.
+- Extended model lifecycle events.
+- Aggregated known token usage across model attempts.
+
+### Limitations
+
+- No Graph Engine or DAG scheduler.
+- No transparent retry for streaming calls.
+- Shared context budget across models.
+- No cross-agent global execution budget.
+- No session persistence.
+- No checkpoint recovery.
+
 ## [0.1.0]
 
 ### Added
