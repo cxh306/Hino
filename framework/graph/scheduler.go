@@ -31,24 +31,21 @@ type nodeExecutionResult struct {
 func (e *Executor) ExecuteConcurrent(
 	ctx context.Context,
 	config SchedulerConfig,
-) (GraphResult, error) {
+) (result GraphResult, runErr error) {
 	if config.MaxConcurrent <= 0 {
 		return GraphResult{}, ErrInvalidConcurrency
 	}
 
 	nodeCount := len(e.graph.nodes)
 
-	result := GraphResult{
-		Outputs: make(
-			map[string]any,
-			nodeCount,
-		),
-		ExecutionOrder: make(
-			[]string,
-			0,
-			nodeCount,
-		),
-	}
+	result = newGraphResult(e.graph)
+
+	// 该清理操作在所有 Worker 退出后执行。
+	defer func() {
+		if err := result.finishUnfinished(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 
 	if err := ctx.Err(); err != nil {
 		return result, err
@@ -62,10 +59,8 @@ func (e *Executor) ExecuteConcurrent(
 	childCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// 每次执行独立维护入度表。
 	remaining := e.graph.InDegrees()
 
-	// 初始化 Ready Queue。
 	ready := make([]string, 0, nodeCount)
 
 	for id, degree := range remaining {
@@ -87,7 +82,6 @@ func (e *Executor) ExecuteConcurrent(
 
 	var firstErr error
 
-	// 记录首次错误并停止后续调度。
 	stop := func(err error) {
 		if firstErr != nil {
 			return
@@ -105,7 +99,7 @@ func (e *Executor) ExecuteConcurrent(
 			}
 		}
 
-		// Dispatch：启动已经满足依赖条件的节点。
+		// Dispatch
 		for firstErr == nil &&
 			len(ready) > 0 &&
 			running < maxConcurrent {
@@ -128,8 +122,6 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			// 必须在 Scheduler 中构建输入。
-			// Worker 不直接访问全局 Outputs Map。
 			input, err := buildNodeInput(
 				e.graph.dependencies[id],
 				result.Outputs,
@@ -140,6 +132,12 @@ func (e *Executor) ExecuteConcurrent(
 					id,
 					err,
 				))
+				break
+			}
+
+			// Pending -> Running
+			if err := result.startNode(id); err != nil {
+				stop(err)
 				break
 			}
 
@@ -158,7 +156,6 @@ func (e *Executor) ExecuteConcurrent(
 			}(node, input)
 		}
 
-		// 没有正在运行的节点。
 		if running == 0 {
 			if firstErr != nil {
 				break
@@ -173,7 +170,6 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			// 合法 DAG 正常执行时不应该进入这里。
 			stop(fmt.Errorf(
 				"%w: completed=%d total=%d",
 				ErrSchedulerStalled,
@@ -184,17 +180,28 @@ func (e *Executor) ExecuteConcurrent(
 			break
 		}
 
-		// 已经进入停止状态。
-		// 排空所有已启动节点的结果，不再提交输出。
+		// Fail-Fast 后排空正在运行的节点。
 		if firstErr != nil {
-			<-completed
+			execution := <-completed
 
 			running--
+
+			// Running -> Canceled
+			if err := result.finishNode(
+				execution.id,
+				NodeCanceled,
+				childCtx.Err(),
+			); err != nil {
+				firstErr = errors.Join(
+					firstErr,
+					err,
+				)
+			}
 
 			continue
 		}
 
-		// Receive：等待节点完成或者父 Context 取消。
+		// Receive
 		select {
 		case <-ctx.Done():
 			stop(ctx.Err())
@@ -202,30 +209,49 @@ func (e *Executor) ExecuteConcurrent(
 		case execution := <-completed:
 			running--
 
+			// 父 Context 已经取消。
 			if err := ctx.Err(); err != nil {
-				stop(err)
+				stateErr := result.finishNode(
+					execution.id,
+					NodeCanceled,
+					err,
+				)
+
+				stop(errors.Join(err, stateErr))
+
 				continue
 			}
 
+			// 节点自身执行失败。
 			if execution.err != nil {
-				stop(fmt.Errorf(
-					"execute node %q: %w",
+				stateErr := result.finishNode(
 					execution.id,
+					NodeFailed,
 					execution.err,
+				)
+
+				stop(errors.Join(
+					fmt.Errorf(
+						"execute node %q: %w",
+						execution.id,
+						execution.err,
+					),
+					stateErr,
 				))
 
 				continue
 			}
 
-			// 只有 Scheduler 可以修改全局执行结果。
-			result.Outputs[execution.id] = execution.output
-
-			result.ExecutionOrder = append(
-				result.ExecutionOrder,
+			// Running -> Succeeded
+			if err := result.commitNode(
 				execution.id,
-			)
+				execution.output,
+			); err != nil {
+				stop(err)
+				continue
+			}
 
-			// 当前节点成功完成，更新下游节点入度。
+			// 更新下游节点入度。
 			for _, child := range e.graph.children[execution.id] {
 				remaining[child]--
 
@@ -236,28 +262,42 @@ func (e *Executor) ExecuteConcurrent(
 		}
 	}
 
-	// 确保所有已经启动的 Goroutine 均已退出。
+	// 回收所有已经启动的 Worker。
 	wg.Wait()
 
+	// defer 中将剩余 Pending 节点标记为 Skipped。
 	return result, firstErr
 }
 
+// executeScheduledNode 为串行和并发执行提供统一的节点调用入口。
+//
+// Worker 只负责节点调用，不修改 NodeState、
+// Outputs、ExecutionOrder 等调度状态。
 func executeScheduledNode(
 	ctx context.Context,
 	node Node,
 	input NodeInput,
 ) nodeExecutionResult {
-	if err := ctx.Err(); err != nil {
+	nodeCtx, cancel := withNodeContext(
+		ctx,
+		node.ID,
+	)
+	defer cancel()
+
+	if err := nodeCtx.Err(); err != nil {
 		return nodeExecutionResult{
 			id:  node.ID,
 			err: err,
 		}
 	}
 
-	output, err := node.Component.Invoke(ctx, input)
+	output, err := node.Component.Invoke(
+		nodeCtx,
+		input,
+	)
 
 	if err == nil {
-		err = ctx.Err()
+		err = nodeCtx.Err()
 	}
 
 	return nodeExecutionResult{

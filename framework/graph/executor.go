@@ -7,20 +7,28 @@ import (
 )
 
 var (
-	ErrInvalidCompiledGraph = errors.New("invalid compiled graph")
-	ErrDependencyNotReady   = errors.New("dependency is not ready")
+	ErrInvalidCompiledGraph = errors.New(
+		"invalid compiled graph",
+	)
+
+	ErrDependencyNotReady = errors.New(
+		"dependency is not ready",
+	)
 )
 
 type GraphResult struct {
 	Outputs        map[string]any
 	ExecutionOrder []string
+	NodeStates     map[string]NodeState
 }
 
 type Executor struct {
 	graph *CompiledGraph
 }
 
-func NewExecutor(graph *CompiledGraph) (*Executor, error) {
+func NewExecutor(
+	graph *CompiledGraph,
+) (*Executor, error) {
 	if graph == nil ||
 		len(graph.nodes) == 0 ||
 		len(graph.order) != len(graph.nodes) {
@@ -34,18 +42,14 @@ func NewExecutor(graph *CompiledGraph) (*Executor, error) {
 
 func (e *Executor) Execute(
 	ctx context.Context,
-) (GraphResult, error) {
-	result := GraphResult{
-		Outputs: make(
-			map[string]any,
-			len(e.graph.nodes),
-		),
-		ExecutionOrder: make(
-			[]string,
-			0,
-			len(e.graph.nodes),
-		),
-	}
+) (result GraphResult, runErr error) {
+	result = newGraphResult(e.graph)
+
+	defer func() {
+		if err := result.finishUnfinished(); err != nil {
+			runErr = errors.Join(runErr, err)
+		}
+	}()
 
 	for _, id := range e.graph.order {
 		if err := ctx.Err(); err != nil {
@@ -73,33 +77,58 @@ func (e *Executor) Execute(
 			)
 		}
 
-		output, err := node.Component.Invoke(ctx, input)
-		if err != nil {
-			return result, fmt.Errorf(
-				"execute node %q: %w",
-				id,
-				err,
-			)
-		}
-
-		// 防止节点忽略 Context 取消并返回成功结果。
-		if err := ctx.Err(); err != nil {
+		// Pending -> Running
+		if err := result.startNode(id); err != nil {
 			return result, err
 		}
 
-		result.Outputs[id] = output
-
-		result.ExecutionOrder = append(
-			result.ExecutionOrder,
-			id,
+		execution := executeScheduledNode(
+			ctx,
+			node,
+			input,
 		)
+
+		// Graph Context 取消。
+		if err := ctx.Err(); err != nil {
+			stateErr := result.finishNode(
+				id,
+				NodeCanceled,
+				err,
+			)
+
+			return result, errors.Join(err, stateErr)
+		}
+
+		// 节点自身执行失败。
+		if execution.err != nil {
+			stateErr := result.finishNode(
+				id,
+				NodeFailed,
+				execution.err,
+			)
+
+			return result, errors.Join(
+				fmt.Errorf(
+					"execute node %q: %w",
+					id,
+					execution.err,
+				),
+				stateErr,
+			)
+		}
+
+		// Running -> Succeeded
+		if err := result.commitNode(
+			id,
+			execution.output,
+		); err != nil {
+			return result, err
+		}
 	}
 
 	return result, nil
 }
 
-// buildNodeInput 根据直接依赖构建节点输入。
-// 每次调用创建独立的 Map，但内部输出值为浅拷贝。
 func buildNodeInput(
 	dependencies []string,
 	outputs map[string]any,

@@ -624,7 +624,7 @@ func TestConcurrentFailFast(t *testing.T) {
 		ExecutionOrder: []string{"A"},
 	}
 
-	if !reflect.DeepEqual(result, expected) {
+	if !sameGraphResultData(result, expected) {
 		t.Fatalf(
 			"want partial result %+v, got %+v",
 			expected,
@@ -1088,7 +1088,7 @@ func TestConcurrentReusable(t *testing.T) {
 		ExecutionOrder: []string{"A", "B"},
 	}
 
-	if !reflect.DeepEqual(second, expected) {
+	if !sameGraphResultData(second, expected) {
 		t.Fatalf(
 			"want %+v, got %+v",
 			expected,
@@ -1240,13 +1240,23 @@ func TestConcurrentSingleWorker(t *testing.T) {
 	}
 
 	// 单并发调度应与原有 FIFO 拓扑执行结果一致。
-	if !reflect.DeepEqual(sequential, concurrent) {
+	if !sameGraphResultData(sequential, concurrent) {
 		t.Fatalf(
 			"sequential=%+v concurrent=%+v",
 			sequential,
 			concurrent,
 		)
 	}
+
+	expected := map[string]NodeStatus{
+		"A": NodeSucceeded,
+		"B": NodeSucceeded,
+		"C": NodeSucceeded,
+		"D": NodeSucceeded,
+	}
+
+	assertNodeStatuses(t, sequential, expected)
+	assertNodeStatuses(t, concurrent, expected)
 }
 
 func TestConcurrentInputIsolation(t *testing.T) {
@@ -1588,4 +1598,427 @@ func TestConcurrentServiceDiagnosis(t *testing.T) {
 	}
 
 	assertConcurrentDependencyOrder(t, g, result)
+}
+
+func TestConcurrentNodeStates(t *testing.T) {
+	g := newTestGraph(t)
+
+	executor := newTestExecutor(t, g)
+
+	result, err := executor.ExecuteConcurrent(
+		context.Background(),
+		SchedulerConfig{
+			MaxConcurrent: 2,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSucceeded,
+			"B": NodeSucceeded,
+			"C": NodeSucceeded,
+			"D": NodeSucceeded,
+		},
+	)
+}
+
+func TestConcurrentFailureStates(t *testing.T) {
+	g := NewGraph()
+
+	expectedErr := errors.New("database query failed")
+
+	bStarted := make(chan struct{})
+
+	var bExited atomic.Bool
+	var cCalls atomic.Int32
+
+	// A 成功完成。
+	addTestNodes(t, g, "A")
+
+	// B 在执行过程中等待取消。
+	addExecutorTestNode(
+		t,
+		g,
+		"B",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			defer bExited.Store(true)
+
+			close(bStarted)
+
+			<-ctx.Done()
+
+			return nil, ctx.Err()
+		},
+	)
+
+	// C 依赖 D，因此不应该执行。
+	addExecutorTestNode(
+		t,
+		g,
+		"C",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			cCalls.Add(1)
+
+			return "C", nil
+		},
+	)
+
+	// D 在 A 完成且 B 已启动后失败。
+	addExecutorTestNode(
+		t,
+		g,
+		"D",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			select {
+			case <-bStarted:
+				return nil, expectedErr
+
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	)
+
+	// A -> D -> C
+	// B 为独立节点。
+	addTestEdges(
+		t,
+		g,
+		Edge{From: "A", To: "D"},
+		Edge{From: "D", To: "C"},
+	)
+
+	executor := newTestExecutor(t, g)
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		schedulerTestTimeout,
+	)
+	defer cancel()
+
+	result, err := executor.ExecuteConcurrent(
+		ctx,
+		SchedulerConfig{
+			MaxConcurrent: 2,
+		},
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSucceeded,
+			"B": NodeCanceled,
+			"C": NodeSkipped,
+			"D": NodeFailed,
+		},
+	)
+
+	if !errors.Is(
+		result.NodeStates["D"].Err,
+		expectedErr,
+	) {
+		t.Fatal("failed node error was lost")
+	}
+
+	if !errors.Is(
+		result.NodeStates["B"].Err,
+		context.Canceled,
+	) {
+		t.Fatal("canceled node error was lost")
+	}
+
+	if !bExited.Load() {
+		t.Fatal("worker B has not exited")
+	}
+
+	if cCalls.Load() != 0 {
+		t.Fatal("skipped node was executed")
+	}
+
+	if len(result.Outputs) != 1 {
+		t.Fatal("expected one successful output")
+	}
+
+	if !reflect.DeepEqual(
+		result.ExecutionOrder,
+		[]string{"A"},
+	) {
+		t.Fatal("unexpected execution order")
+	}
+}
+
+func TestConcurrentCanceledStates(t *testing.T) {
+	g := NewGraph()
+
+	started := make(chan struct{}, 2)
+
+	for _, id := range []string{"A", "B"} {
+		addExecutorTestNode(
+			t,
+			g,
+			id,
+			func(
+				ctx context.Context,
+				input NodeInput,
+			) (any, error) {
+				started <- struct{}{}
+
+				<-ctx.Done()
+
+				return "discarded output", nil
+			},
+		)
+	}
+
+	addTestNodes(t, g, "C")
+
+	executor := newTestExecutor(t, g)
+
+	ctx, cancel := context.WithCancel(
+		context.Background(),
+	)
+	defer cancel()
+
+	done := startConcurrentExecution(
+		ctx,
+		executor,
+		2,
+	)
+
+	receiveSchedulerTestValue(t, started)
+	receiveSchedulerTestValue(t, started)
+
+	cancel()
+
+	outcome := receiveSchedulerTestValue(t, done)
+
+	if !errors.Is(outcome.err, context.Canceled) {
+		t.Fatalf("unexpected error: %v", outcome.err)
+	}
+
+	assertNodeStatuses(
+		t,
+		outcome.result,
+		map[string]NodeStatus{
+			"A": NodeCanceled,
+			"B": NodeCanceled,
+			"C": NodeSkipped,
+		},
+	)
+
+	if len(outcome.result.Outputs) != 0 {
+		t.Fatal("canceled outputs should not be committed")
+	}
+
+	for _, id := range []string{"A", "B"} {
+		if !errors.Is(
+			outcome.result.NodeStates[id].Err,
+			context.Canceled,
+		) {
+			t.Fatalf("missing cancellation error: %s", id)
+		}
+	}
+}
+
+func TestConcurrentAlreadyCanceledStates(t *testing.T) {
+	executor := newTestExecutor(
+		t,
+		newTestGraph(t),
+	)
+
+	ctx, cancel := context.WithCancel(
+		context.Background(),
+	)
+
+	cancel()
+
+	result, err := executor.ExecuteConcurrent(
+		ctx,
+		SchedulerConfig{
+			MaxConcurrent: 2,
+		},
+	)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSkipped,
+			"B": NodeSkipped,
+			"C": NodeSkipped,
+			"D": NodeSkipped,
+		},
+	)
+}
+
+func TestConcurrentStateIsolation(t *testing.T) {
+	g := newTestGraph(t)
+
+	executor := newTestExecutor(t, g)
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		schedulerTestTimeout,
+	)
+	defer cancel()
+
+	firstDone := startConcurrentExecution(
+		ctx,
+		executor,
+		2,
+	)
+
+	secondDone := startConcurrentExecution(
+		ctx,
+		executor,
+		2,
+	)
+
+	first := receiveSchedulerTestValue(t, firstDone)
+	second := receiveSchedulerTestValue(t, secondDone)
+
+	if first.err != nil {
+		t.Fatal(first.err)
+	}
+
+	if second.err != nil {
+		t.Fatal(second.err)
+	}
+
+	expected := map[string]NodeStatus{
+		"A": NodeSucceeded,
+		"B": NodeSucceeded,
+		"C": NodeSucceeded,
+		"D": NodeSucceeded,
+	}
+
+	assertNodeStatuses(t, first.result, expected)
+	assertNodeStatuses(t, second.result, expected)
+
+	// 修改第一次执行的节点状态。
+	first.result.NodeStates["A"] = NodeState{
+		ID:     "modified",
+		Status: NodeFailed,
+	}
+
+	delete(first.result.NodeStates, "B")
+
+	// 第二次执行结果不受影响。
+	assertNodeStatuses(t, second.result, expected)
+
+	third, err := executor.ExecuteConcurrent(
+		ctx,
+		SchedulerConfig{
+			MaxConcurrent: 2,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertNodeStatuses(t, third, expected)
+}
+
+func TestConcurrentNodeContext(t *testing.T) {
+	g := NewGraph()
+
+	type requestKey struct{}
+
+	for _, id := range []string{"A", "B", "C"} {
+		addExecutorTestNode(
+			t,
+			g,
+			id,
+			func(
+				ctx context.Context,
+				input NodeInput,
+			) (any, error) {
+				actualID, exists := NodeIDFromContext(ctx)
+
+				if !exists || actualID != id {
+					return nil, fmt.Errorf(
+						"want node ID %s, got %s",
+						id,
+						actualID,
+					)
+				}
+
+				if ctx.Value(requestKey{}) != "request-001" {
+					return nil, errors.New(
+						"parent context value lost",
+					)
+				}
+
+				return ctx, nil
+			},
+		)
+	}
+
+	executor := newTestExecutor(t, g)
+
+	parent := context.WithValue(
+		context.Background(),
+		requestKey{},
+		"request-001",
+	)
+
+	result, err := executor.ExecuteConcurrent(
+		parent,
+		SchedulerConfig{
+			MaxConcurrent: 3,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	contexts := make(map[context.Context]bool)
+
+	for _, id := range []string{"A", "B", "C"} {
+		nodeCtx, ok := result.Outputs[id].(context.Context)
+		if !ok {
+			t.Fatal("invalid node context output")
+		}
+
+		if contexts[nodeCtx] {
+			t.Fatal("nodes shared the same context")
+		}
+
+		contexts[nodeCtx] = true
+
+		if !errors.Is(nodeCtx.Err(), context.Canceled) {
+			t.Fatal("node context was not released")
+		}
+	}
+
+	if parent.Err() != nil {
+		t.Fatal("parent context was canceled")
+	}
+
+	if _, exists := NodeIDFromContext(parent); exists {
+		t.Fatal("parent context was polluted")
+	}
 }

@@ -152,7 +152,7 @@ func TestExecutorSingleNode(t *testing.T) {
 		ExecutionOrder: []string{"A"},
 	}
 
-	if !reflect.DeepEqual(result, expected) {
+	if !sameGraphResultData(result, expected) {
 		t.Fatalf("want %+v, got %+v", expected, result)
 	}
 }
@@ -417,7 +417,7 @@ func TestExecutorDiamondGraph(t *testing.T) {
 		},
 	}
 
-	if !reflect.DeepEqual(result, expected) {
+	if !sameGraphResultData(result, expected) {
 		t.Fatalf(
 			"want %+v, got %+v",
 			expected,
@@ -485,7 +485,7 @@ func TestExecutorError(t *testing.T) {
 		ExecutionOrder: []string{"A"},
 	}
 
-	if !reflect.DeepEqual(result, expected) {
+	if !sameGraphResultData(result, expected) {
 		t.Fatalf(
 			"want partial result %+v, got %+v",
 			expected,
@@ -547,9 +547,15 @@ func TestExecutorContext(t *testing.T) {
 	t.Run("context propagation", func(t *testing.T) {
 		g := NewGraph()
 
-		ctx, cancel := context.WithCancel(
+		type requestKey struct{}
+
+		parent := context.WithValue(
 			context.Background(),
+			requestKey{},
+			"request-001",
 		)
+
+		ctx, cancel := context.WithCancel(parent)
 		defer cancel()
 
 		addExecutorTestNode(
@@ -560,8 +566,14 @@ func TestExecutorContext(t *testing.T) {
 				received context.Context,
 				input NodeInput,
 			) (any, error) {
-				if received != ctx {
-					t.Error("unexpected context")
+				if received.Value(requestKey{}) != "request-001" {
+					return nil, errors.New("context value lost")
+				}
+
+				id, exists := NodeIDFromContext(received)
+
+				if !exists || id != "A" {
+					return nil, errors.New("invalid node ID")
 				}
 
 				return "OK", nil
@@ -676,7 +688,7 @@ func TestExecutorContext(t *testing.T) {
 			ExecutionOrder: []string{"A"},
 		}
 
-		if !reflect.DeepEqual(result, expected) {
+		if !sameGraphResultData(result, expected) {
 			t.Fatalf("unexpected result: %+v", result)
 		}
 	})
@@ -784,7 +796,7 @@ func TestExecutorReusable(t *testing.T) {
 		ExecutionOrder: []string{"A", "B"},
 	}
 
-	if !reflect.DeepEqual(second, expected) {
+	if !sameGraphResultData(second, expected) {
 		t.Fatalf("unexpected second result: %+v", second)
 	}
 
@@ -1129,6 +1141,21 @@ func TestExecutorTimeoutMiddleware(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("parent context should remain valid")
 	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeFailed,
+		},
+	)
+
+	if !errors.Is(
+		result.NodeStates["A"].Err,
+		context.DeadlineExceeded,
+	) {
+		t.Fatal("missing node timeout error")
+	}
 }
 
 // 使用模拟业务数据验证服务故障诊断的数据流转。
@@ -1255,5 +1282,190 @@ func TestExecutorServiceDiagnosis(t *testing.T) {
 			"unexpected execution order: %v",
 			result.ExecutionOrder,
 		)
+	}
+}
+
+func TestExecutorNodeStates(t *testing.T) {
+	g := newTestGraph(t)
+
+	executor := newTestExecutor(t, g)
+
+	result, err := executor.Execute(
+		context.Background(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSucceeded,
+			"B": NodeSucceeded,
+			"C": NodeSucceeded,
+			"D": NodeSucceeded,
+		},
+	)
+}
+
+func TestExecutorFailureStates(t *testing.T) {
+	g := NewGraph()
+
+	expectedErr := errors.New("query failed")
+
+	addTestNodes(t, g, "A", "C")
+
+	addExecutorTestNode(
+		t,
+		g,
+		"B",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			return nil, expectedErr
+		},
+	)
+
+	addTestEdges(
+		t,
+		g,
+		Edge{From: "A", To: "B"},
+		Edge{From: "B", To: "C"},
+	)
+
+	executor := newTestExecutor(t, g)
+
+	result, err := executor.Execute(
+		context.Background(),
+	)
+
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSucceeded,
+			"B": NodeFailed,
+			"C": NodeSkipped,
+		},
+	)
+
+	if !errors.Is(
+		result.NodeStates["B"].Err,
+		expectedErr,
+	) {
+		t.Fatal("node error was not preserved")
+	}
+}
+
+func TestExecutorCanceledStates(t *testing.T) {
+	g := NewGraph()
+
+	ctx, cancel := context.WithCancel(
+		context.Background(),
+	)
+	defer cancel()
+
+	addTestNodes(t, g, "A", "C")
+
+	addExecutorTestNode(
+		t,
+		g,
+		"B",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			cancel()
+
+			return "discarded output", nil
+		},
+	)
+
+	addTestEdges(
+		t,
+		g,
+		Edge{From: "A", To: "B"},
+		Edge{From: "B", To: "C"},
+	)
+
+	executor := newTestExecutor(t, g)
+
+	result, err := executor.Execute(ctx)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	assertNodeStatuses(
+		t,
+		result,
+		map[string]NodeStatus{
+			"A": NodeSucceeded,
+			"B": NodeCanceled,
+			"C": NodeSkipped,
+		},
+	)
+
+	if !errors.Is(
+		result.NodeStates["B"].Err,
+		context.Canceled,
+	) {
+		t.Fatal("missing cancellation error")
+	}
+}
+
+func TestExecutorNodeContext(t *testing.T) {
+	g := NewGraph()
+
+	var captured context.Context
+
+	addExecutorTestNode(
+		t,
+		g,
+		"A",
+		func(
+			ctx context.Context,
+			input NodeInput,
+		) (any, error) {
+			captured = ctx
+
+			id, exists := NodeIDFromContext(ctx)
+
+			if !exists || id != "A" {
+				return nil, errors.New("invalid node context")
+			}
+
+			return "OK", nil
+		},
+	)
+
+	executor := newTestExecutor(t, g)
+
+	parent := context.Background()
+
+	result, err := executor.Execute(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Outputs["A"] != "OK" {
+		t.Fatal("unexpected output")
+	}
+
+	if !errors.Is(
+		captured.Err(),
+		context.Canceled,
+	) {
+		t.Fatal("node context was not released")
+	}
+
+	if parent.Err() != nil {
+		t.Fatal("parent context was canceled")
 	}
 }
