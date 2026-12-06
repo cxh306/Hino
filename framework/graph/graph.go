@@ -15,16 +15,18 @@ var (
 )
 
 type Graph struct {
-	nodes      map[string]Node
-	edges      map[Edge]struct{}
-	conditions map[Edge]EdgeCondition
+	nodes           map[string]Node
+	edges           map[Edge]struct{}
+	conditions      map[Edge]EdgeCondition
+	dependencyTypes map[Edge]DependencyType
 }
 
 func NewGraph() *Graph {
 	return &Graph{
-		nodes:      make(map[string]Node),
-		edges:      make(map[Edge]struct{}),
-		conditions: make(map[Edge]EdgeCondition),
+		nodes:           make(map[string]Node),
+		edges:           make(map[Edge]struct{}),
+		conditions:      make(map[Edge]EdgeCondition),
+		dependencyTypes: make(map[Edge]DependencyType),
 	}
 }
 
@@ -191,4 +193,21 @@ func (g *Graph) Children(id string) []string {
 	sort.Strings(children)
 
 	return children
+}
+
+func (g *Graph) AddWeakEdge(from, to string) error {
+	if err := g.AddEdge(from, to); err != nil {
+		return err
+	}
+
+	if g.dependencyTypes == nil {
+		g.dependencyTypes = make(map[Edge]DependencyType)
+	}
+
+	g.dependencyTypes[Edge{
+		From: from,
+		To:   to,
+	}] = DependencyWeak
+
+	return nil
 }

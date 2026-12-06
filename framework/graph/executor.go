@@ -7,13 +7,8 @@ import (
 )
 
 var (
-	ErrInvalidCompiledGraph = errors.New(
-		"invalid compiled graph",
-	)
-
-	ErrDependencyNotReady = errors.New(
-		"dependency is not ready",
-	)
+	ErrInvalidCompiledGraph = errors.New("invalid compiled graph")
+	ErrDependencyNotReady   = errors.New("dependency is not ready")
 )
 
 type GraphResult struct {
@@ -40,17 +35,36 @@ func NewExecutor(
 	}, nil
 }
 
+// Execute 默认采用 Fail-Fast，保持向后兼容。
 func (e *Executor) Execute(
 	ctx context.Context,
+) (GraphResult, error) {
+	return e.ExecuteWithPolicy(
+		ctx,
+		FailureFailFast,
+	)
+}
+
+func (e *Executor) ExecuteWithPolicy(
+	ctx context.Context,
+	policy FailurePolicy,
 ) (result GraphResult, runErr error) {
+	if err := policy.Validate(); err != nil {
+		return GraphResult{}, err
+	}
+
 	result = newGraphResult(e.graph)
 
 	routing := newRoutingState(e.graph)
 
+	nodeErrors := make(map[string]error)
+
 	defer func() {
-		if err := result.finishUnfinished(); err != nil {
-			runErr = errors.Join(runErr, err)
-		}
+		runErr = errors.Join(
+			runErr,
+			collectNodeErrors(e.graph, nodeErrors),
+			result.finishUnfinished(),
+		)
 	}()
 
 	for _, id := range e.graph.order {
@@ -59,6 +73,7 @@ func (e *Executor) Execute(
 		}
 
 		node, exists := e.graph.GetNode(id)
+
 		if !exists {
 			return result, fmt.Errorf(
 				"%w: %q",
@@ -67,7 +82,7 @@ func (e *Executor) Execute(
 			)
 		}
 
-		dependencies, err := routing.activeDependencies(
+		decision, err := routing.inspectDependencies(
 			e.graph,
 			id,
 		)
@@ -75,24 +90,22 @@ func (e *Executor) Execute(
 			return result, err
 		}
 
-		// 非根节点且所有入边均未激活。
-		if len(e.graph.dependencies[id]) > 0 &&
-			len(dependencies) == 0 {
+		// 当前节点不满足执行条件。
+		if !decision.ShouldExecute {
+			skipErr := decision.skipError(id)
 
 			if err := result.finishNode(
 				id,
 				NodeSkipped,
-				nil,
+				skipErr,
 			); err != nil {
 				return result, err
 			}
 
-			// 向下游传播 Skipped 状态。
 			_, err := routing.resolveOutgoing(
 				ctx,
 				e.graph,
-				id,
-				NodeSkipped,
+				result.NodeStates[id],
 				nil,
 			)
 			if err != nil {
@@ -102,9 +115,8 @@ func (e *Executor) Execute(
 			continue
 		}
 
-		// 仅使用 Active 入边对应的上游输出。
 		input, err := buildNodeInput(
-			dependencies,
+			decision.ActiveDependencies,
 			result.Outputs,
 		)
 		if err != nil {
@@ -115,7 +127,6 @@ func (e *Executor) Execute(
 			)
 		}
 
-		// Pending -> Running
 		if err := result.startNode(id); err != nil {
 			return result, err
 		}
@@ -126,7 +137,7 @@ func (e *Executor) Execute(
 			input,
 		)
 
-		// Graph Context 取消。
+		// 父 Context 取消属于全局终止错误。
 		if err := ctx.Err(); err != nil {
 			stateErr := result.finishNode(
 				id,
@@ -137,25 +148,43 @@ func (e *Executor) Execute(
 			return result, errors.Join(err, stateErr)
 		}
 
-		// 节点自身执行失败。
+		// 节点执行失败。
 		if execution.err != nil {
-			stateErr := result.finishNode(
+			nodeErr := fmt.Errorf(
+				"execute node %q: %w",
 				id,
-				NodeFailed,
 				execution.err,
 			)
 
-			return result, errors.Join(
-				fmt.Errorf(
-					"execute node %q: %w",
-					id,
-					execution.err,
-				),
-				stateErr,
+			if err := result.finishNode(
+				id,
+				NodeFailed,
+				execution.err,
+			); err != nil {
+				return result, errors.Join(nodeErr, err)
+			}
+
+			if policy == FailureFailFast {
+				return result, nodeErr
+			}
+
+			nodeErrors[id] = nodeErr
+
+			// Continue：继续传播当前节点的失败状态。
+			_, err := routing.resolveOutgoing(
+				ctx,
+				e.graph,
+				result.NodeStates[id],
+				nil,
 			)
+			if err != nil {
+				return result, err
+			}
+
+			continue
 		}
 
-		// Running -> Succeeded
+		// 节点成功。
 		if err := result.commitNode(
 			id,
 			execution.output,
@@ -163,12 +192,10 @@ func (e *Executor) Execute(
 			return result, err
 		}
 
-		// 节点成功提交后，根据输出解析所有出边。
 		_, err = routing.resolveOutgoing(
 			ctx,
 			e.graph,
-			id,
-			NodeSucceeded,
+			result.NodeStates[id],
 			execution.output,
 		)
 		if err != nil {

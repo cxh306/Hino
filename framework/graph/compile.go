@@ -13,13 +13,13 @@ var (
 )
 
 type CompiledGraph struct {
-	nodes        map[string]Node
-	children     map[string][]string
-	dependencies map[string][]string
-	inDegrees    map[string]int
-	order        []string
-
-	conditions map[Edge]EdgeCondition
+	nodes           map[string]Node
+	children        map[string][]string
+	dependencies    map[string][]string
+	inDegrees       map[string]int
+	order           []string
+	conditions      map[Edge]EdgeCondition
+	dependencyTypes map[Edge]DependencyType
 }
 
 func (g *Graph) Compile() (*CompiledGraph, error) {
@@ -28,11 +28,12 @@ func (g *Graph) Compile() (*CompiledGraph, error) {
 	}
 
 	compiled := &CompiledGraph{
-		nodes:        maps.Clone(g.nodes),
-		children:     make(map[string][]string, len(g.nodes)),
-		dependencies: make(map[string][]string, len(g.nodes)),
-		inDegrees:    make(map[string]int, len(g.nodes)),
-		conditions:   maps.Clone(g.conditions),
+		nodes:           maps.Clone(g.nodes),
+		children:        make(map[string][]string, len(g.nodes)),
+		dependencies:    make(map[string][]string, len(g.nodes)),
+		inDegrees:       make(map[string]int, len(g.nodes)),
+		conditions:      maps.Clone(g.conditions),
+		dependencyTypes: maps.Clone(g.dependencyTypes),
 	}
 
 	for id := range compiled.nodes {
@@ -41,7 +42,6 @@ func (g *Graph) Compile() (*CompiledGraph, error) {
 		compiled.inDegrees[id] = 0
 	}
 
-	// 普通边和条件边均参与拓扑排序。
 	for _, edge := range g.Edges() {
 		compiled.children[edge.From] = append(
 			compiled.children[edge.From],

@@ -4,22 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"sort"
 	"sync"
 )
 
 var (
-	ErrInvalidConcurrency = errors.New(
-		"max concurrent must be greater than zero",
-	)
-
-	ErrSchedulerStalled = errors.New(
-		"graph scheduler stalled",
-	)
+	ErrInvalidConcurrency = errors.New("max concurrent must be greater than zero")
+	ErrSchedulerStalled   = errors.New("graph scheduler stalled")
 )
 
 type SchedulerConfig struct {
 	MaxConcurrent int
+	FailurePolicy FailurePolicy
 }
 
 type nodeExecutionResult struct {
@@ -36,14 +33,23 @@ func (e *Executor) ExecuteConcurrent(
 		return GraphResult{}, ErrInvalidConcurrency
 	}
 
+	if err := config.FailurePolicy.Validate(); err != nil {
+		return GraphResult{}, err
+	}
+
 	nodeCount := len(e.graph.nodes)
 
 	result = newGraphResult(e.graph)
 
+	// 保存 Continue 模式下的局部节点错误。
+	nodeErrors := make(map[string]error)
+
 	defer func() {
-		if err := result.finishUnfinished(); err != nil {
-			runErr = errors.Join(runErr, err)
-		}
+		runErr = errors.Join(
+			runErr,
+			collectNodeErrors(e.graph, nodeErrors),
+			result.finishUnfinished(),
+		)
 	}()
 
 	if err := ctx.Err(); err != nil {
@@ -58,7 +64,6 @@ func (e *Executor) ExecuteConcurrent(
 	childCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// 每次运行创建独立的 Routing State。
 	routing := newRoutingState(e.graph)
 
 	ready := make([]string, 0, nodeCount)
@@ -80,9 +85,10 @@ func (e *Executor) ExecuteConcurrent(
 
 	running := 0
 
-	// 已经进入 Succeeded 或 Skipped 的节点数量。
+	// Succeeded + Failed + Skipped
 	settled := 0
 
+	// 仅保存导致全局终止的错误。
 	var firstErr error
 
 	stop := func(err error) {
@@ -93,6 +99,23 @@ func (e *Executor) ExecuteConcurrent(
 		firstErr = err
 
 		cancel()
+	}
+
+	// 解析节点出边，并更新 Ready Queue。
+	resolve := func(id string, output any) error {
+		newReady, err := routing.resolveOutgoing(
+			childCtx,
+			e.graph,
+			result.NodeStates[id],
+			output,
+		)
+		if err != nil {
+			return err
+		}
+
+		ready = append(ready, newReady...)
+
+		return nil
 	}
 
 	for {
@@ -119,6 +142,7 @@ func (e *Executor) ExecuteConcurrent(
 			ready = ready[1:]
 
 			node, exists := e.graph.GetNode(id)
+
 			if !exists {
 				stop(fmt.Errorf(
 					"%w: %q",
@@ -128,7 +152,7 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			dependencies, err := routing.activeDependencies(
+			decision, err := routing.inspectDependencies(
 				e.graph,
 				id,
 			)
@@ -137,14 +161,14 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			// 非根节点且没有任何 Active 入边。
-			if len(e.graph.dependencies[id]) > 0 &&
-				len(dependencies) == 0 {
+			// 当前节点不满足执行条件。
+			if !decision.ShouldExecute {
+				skipErr := decision.skipError(id)
 
 				if err := result.finishNode(
 					id,
 					NodeSkipped,
-					nil,
+					skipErr,
 				); err != nil {
 					stop(err)
 					break
@@ -152,31 +176,18 @@ func (e *Executor) ExecuteConcurrent(
 
 				settled++
 
-				// Skipped 节点的所有出边均失活。
-				newReady, err := routing.resolveOutgoing(
-					childCtx,
-					e.graph,
-					id,
-					NodeSkipped,
-					nil,
-				)
-				if err != nil {
+				// 根据 NodeState 区分正常跳过和失败传播。
+				if err := resolve(id, nil); err != nil {
 					stop(err)
 					break
 				}
 
-				ready = append(
-					ready,
-					newReady...,
-				)
-
-				// 不启动 Goroutine，不占用并发额度。
 				continue
 			}
 
-			// 仅传递 Active 入边对应的输出。
+			// 只传递 Active 入边对应的输出。
 			input, err := buildNodeInput(
-				dependencies,
+				decision.ActiveDependencies,
 				result.Outputs,
 			)
 			if err != nil {
@@ -188,7 +199,6 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			// Pending -> Running
 			if err := result.startNode(id); err != nil {
 				stop(err)
 				break
@@ -210,7 +220,7 @@ func (e *Executor) ExecuteConcurrent(
 		}
 
 		// ============================
-		// 判断调度是否结束
+		// Termination
 		// ============================
 
 		if running == 0 {
@@ -223,8 +233,6 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			// 不能再使用 len(result.Outputs)。
-			// Skipped 节点不会产生 Output。
 			if settled == nodeCount {
 				break
 			}
@@ -244,13 +252,10 @@ func (e *Executor) ExecuteConcurrent(
 		// ============================
 
 		if firstErr != nil {
-			// 前面已经判断 running > 0，
-			// 因此仍然存在尚未接收的节点结果。
 			execution := <-completed
 
 			running--
 
-			// Running -> Canceled
 			if err := result.finishNode(
 				execution.id,
 				NodeCanceled,
@@ -276,7 +281,7 @@ func (e *Executor) ExecuteConcurrent(
 		case execution := <-completed:
 			running--
 
-			// 父 Context 已经取消。
+			// 父 Context 取消优先于节点结果。
 			if err := ctx.Err(); err != nil {
 				stateErr := result.finishNode(
 					execution.id,
@@ -289,27 +294,52 @@ func (e *Executor) ExecuteConcurrent(
 				continue
 			}
 
-			// 节点自身执行失败。
+			// ========================
+			// Node Failed
+			// ========================
+
 			if execution.err != nil {
-				stateErr := result.finishNode(
+				nodeErr := fmt.Errorf(
+					"execute node %q: %w",
 					execution.id,
-					NodeFailed,
 					execution.err,
 				)
 
-				stop(errors.Join(
-					fmt.Errorf(
-						"execute node %q: %w",
-						execution.id,
-						execution.err,
-					),
-					stateErr,
-				))
+				if err := result.finishNode(
+					execution.id,
+					NodeFailed,
+					execution.err,
+				); err != nil {
+					stop(errors.Join(nodeErr, err))
+					continue
+				}
+
+				settled++
+
+				// Fail-Fast：取消整个 Graph。
+				if config.FailurePolicy == FailureFailFast {
+					stop(nodeErr)
+					continue
+				}
+
+				// Continue：保存局部错误，不取消其他节点。
+				nodeErrors[execution.id] = nodeErr
+
+				// 解析失败节点的出边。
+				if err := resolve(
+					execution.id,
+					nil,
+				); err != nil {
+					stop(err)
+				}
 
 				continue
 			}
 
-			// 先提交节点成功结果。
+			// ========================
+			// Node Succeeded
+			// ========================
+
 			if err := result.commitNode(
 				execution.id,
 				execution.output,
@@ -320,36 +350,47 @@ func (e *Executor) ExecuteConcurrent(
 
 			settled++
 
-			// 再根据节点输出解析所有出边。
-			newReady, err := routing.resolveOutgoing(
-				childCtx,
-				e.graph,
+			if err := resolve(
 				execution.id,
-				NodeSucceeded,
 				execution.output,
-			)
-			if err != nil {
+			); err != nil {
 				stop(err)
 				continue
 			}
-
-			ready = append(
-				ready,
-				newReady...,
-			)
 		}
 	}
 
 	wg.Wait()
 
+	// defer 负责汇总局部节点错误，
+	// 并将剩余未执行节点标记为 Skipped。
 	return result, firstErr
 }
 
+// executeScheduledNode 是统一的节点执行入口，
+// 负责节点 Context 及 Panic Recovery。
 func executeScheduledNode(
 	ctx context.Context,
 	node Node,
 	input NodeInput,
-) nodeExecutionResult {
+) (result nodeExecutionResult) {
+	result.id = node.ID
+
+	// 将节点 Panic 转换为普通执行错误。
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result.output = nil
+
+			result.err = fmt.Errorf(
+				"%w: node=%q panic=%v\n%s",
+				ErrNodePanic,
+				node.ID,
+				recovered,
+				debug.Stack(),
+			)
+		}
+	}()
+
 	nodeCtx, cancel := withNodeContext(
 		ctx,
 		node.ID,
@@ -357,24 +398,18 @@ func executeScheduledNode(
 	defer cancel()
 
 	if err := nodeCtx.Err(); err != nil {
-		return nodeExecutionResult{
-			id:  node.ID,
-			err: err,
-		}
+		result.err = err
+		return result
 	}
 
-	output, err := node.Component.Invoke(
+	result.output, result.err = node.Component.Invoke(
 		nodeCtx,
 		input,
 	)
 
-	if err == nil {
-		err = nodeCtx.Err()
+	if result.err == nil {
+		result.err = nodeCtx.Err()
 	}
 
-	return nodeExecutionResult{
-		id:     node.ID,
-		output: output,
-		err:    err,
-	}
+	return result
 }

@@ -7,25 +7,11 @@ import (
 )
 
 var (
-	ErrEdgeNotFound = errors.New(
-		"edge not found",
-	)
-
-	ErrEdgeAlreadyResolved = errors.New(
-		"edge has already been resolved",
-	)
-
-	ErrInvalidRoutingState = errors.New(
-		"invalid routing state",
-	)
-
-	ErrInvalidRoutingStatus = errors.New(
-		"invalid node status for routing",
-	)
-
-	ErrConditionEvaluation = errors.New(
-		"edge condition evaluation failed",
-	)
+	ErrEdgeNotFound         = errors.New("edge not found")
+	ErrEdgeAlreadyResolved  = errors.New("edge already resolved")
+	ErrInvalidRoutingState  = errors.New("invalid routing state")
+	ErrInvalidRoutingStatus = errors.New("invalid routing status")
+	ErrConditionEvaluation  = errors.New("edge condition evaluation failed")
 )
 
 type edgeStatus string
@@ -34,11 +20,24 @@ const (
 	edgePending  edgeStatus = "pending"
 	edgeActive   edgeStatus = "active"
 	edgeInactive edgeStatus = "inactive"
+	edgeBlocked  edgeStatus = "blocked"
+	edgeDegraded edgeStatus = "degraded"
 )
 
 type routingState struct {
 	remaining map[string]int
 	edges     map[Edge]edgeStatus
+}
+
+type edgeResolution struct {
+	edge   Edge
+	status edgeStatus
+}
+
+type dependencyDecision struct {
+	ActiveDependencies  []string
+	BlockedDependencies []string
+	ShouldExecute       bool
 }
 
 func newRoutingState(
@@ -61,39 +60,32 @@ func newRoutingState(
 	return state
 }
 
-// edgeResolution 保存尚未提交的条件判断结果。
-type edgeResolution struct {
-	edge   Edge
-	status edgeStatus
-}
-
-// resolveOutgoing 解析当前节点的全部出边，
-// 返回已经解除所有入边依赖的下游节点。
+// resolveOutgoing 解析节点的所有出边。
 //
-// 先计算全部条件，再统一提交路由状态，
-// 避免条件判断失败导致部分出边已经更新。
+// 第一阶段计算边状态，第二阶段统一提交。
+// 避免条件函数执行失败导致路由状态部分更新。
 func (s *routingState) resolveOutgoing(
 	ctx context.Context,
 	graph *CompiledGraph,
-	id string,
-	status NodeStatus,
+	state NodeState,
 	output any,
 ) ([]string, error) {
-	if status != NodeSucceeded &&
-		status != NodeSkipped {
+	switch state.Status {
+	case NodeSucceeded, NodeFailed, NodeSkipped:
+	default:
 		return nil, fmt.Errorf(
 			"%w: node=%q status=%s",
 			ErrInvalidRoutingStatus,
-			id,
-			status,
+			state.ID,
+			state.Status,
 		)
 	}
 
-	if _, exists := graph.nodes[id]; !exists {
+	if _, exists := graph.nodes[state.ID]; !exists {
 		return nil, fmt.Errorf(
 			"%w: %q",
 			ErrNodeNotFound,
-			id,
+			state.ID,
 		)
 	}
 
@@ -101,7 +93,7 @@ func (s *routingState) resolveOutgoing(
 		return nil, err
 	}
 
-	children := graph.children[id]
+	children := graph.children[state.ID]
 
 	resolutions := make(
 		[]edgeResolution,
@@ -109,33 +101,33 @@ func (s *routingState) resolveOutgoing(
 		len(children),
 	)
 
-	// 第一阶段：校验出边并计算激活状态。
+	// 第一阶段：计算所有出边的状态。
 	for _, child := range children {
 		edge := Edge{
-			From: id,
+			From: state.ID,
 			To:   child,
 		}
 
 		current, exists := s.edges[edge]
+
 		if !exists {
 			return nil, fmt.Errorf(
-				"%w: %s -> %s",
+				"%w: %+v",
 				ErrEdgeNotFound,
-				edge.From,
-				edge.To,
+				edge,
 			)
 		}
 
 		if current != edgePending {
 			return nil, fmt.Errorf(
-				"%w: %s -> %s",
+				"%w: %+v",
 				ErrEdgeAlreadyResolved,
-				edge.From,
-				edge.To,
+				edge,
 			)
 		}
 
 		degree, exists := s.remaining[child]
+
 		if !exists || degree <= 0 {
 			return nil, fmt.Errorf(
 				"%w: node=%q remaining=%d",
@@ -149,45 +141,22 @@ func (s *routingState) resolveOutgoing(
 			return nil, err
 		}
 
-		active := false
-
-		// Skipped 节点的所有出边均为 Inactive，
-		// 不执行任何条件函数。
-		if status == NodeSucceeded {
-			condition := graph.conditions[edge]
-
-			if condition == nil {
-				active = true
-			} else {
-				matched, err := condition(
-					ctx,
-					output,
-				)
-				if err != nil {
-					return nil, fmt.Errorf(
-						"%w: %s -> %s: %w",
-						ErrConditionEvaluation,
-						edge.From,
-						edge.To,
-						err,
-					)
-				}
-
-				active = matched
-			}
-		}
-
-		resolvedStatus := edgeInactive
-
-		if active {
-			resolvedStatus = edgeActive
+		status, err := resolveEdgeStatus(
+			ctx,
+			graph,
+			edge,
+			state,
+			output,
+		)
+		if err != nil {
+			return nil, err
 		}
 
 		resolutions = append(
 			resolutions,
 			edgeResolution{
 				edge:   edge,
-				status: resolvedStatus,
+				status: status,
 			},
 		)
 	}
@@ -196,7 +165,7 @@ func (s *routingState) resolveOutgoing(
 		return nil, err
 	}
 
-	// 第二阶段：统一提交所有出边的解析结果。
+	// 第二阶段：统一提交。
 	ready := make([]string, 0)
 
 	for _, resolution := range resolutions {
@@ -204,30 +173,79 @@ func (s *routingState) resolveOutgoing(
 
 		s.edges[edge] = resolution.status
 
-		// 无论 Active 还是 Inactive，
-		// 都表示该入边已经完成解析。
+		// Active、Inactive、Blocked、Degraded
+		// 都表示这条入边已经完成解析。
 		s.remaining[edge.To]--
 
 		if s.remaining[edge.To] == 0 {
-			ready = append(
-				ready,
-				edge.To,
-			)
+			ready = append(ready, edge.To)
 		}
 	}
 
 	return ready, nil
 }
 
-// activeDependencies 返回当前节点所有 Active 入边
-// 对应的直接上游节点。
-func (s *routingState) activeDependencies(
+// resolveEdgeStatus 计算单条出边的状态。
+func resolveEdgeStatus(
+	ctx context.Context,
+	graph *CompiledGraph,
+	edge Edge,
+	state NodeState,
+	output any,
+) (edgeStatus, error) {
+	// 节点执行失败，或者因强依赖失败而跳过。
+	if isDependencyFailed(state) {
+		if graph.dependencyTypes[edge] == DependencyWeak {
+			return edgeDegraded, nil
+		}
+
+		return edgeBlocked, nil
+	}
+
+	// 正常的条件分支跳过。
+	if state.Status == NodeSkipped {
+		return edgeInactive, nil
+	}
+
+	// 普通边。
+	condition := graph.conditions[edge]
+
+	if condition == nil {
+		return edgeActive, nil
+	}
+
+	// 条件边，增加 Panic Recovery。
+	active, err := evaluateCondition(
+		ctx,
+		condition,
+		output,
+	)
+	if err != nil {
+		return edgePending, fmt.Errorf(
+			"%w: %s -> %s: %w",
+			ErrConditionEvaluation,
+			edge.From,
+			edge.To,
+			err,
+		)
+	}
+
+	if active {
+		return edgeActive, nil
+	}
+
+	return edgeInactive, nil
+}
+
+// inspectDependencies 检查所有入边，决定节点能否执行。
+func (s *routingState) inspectDependencies(
 	graph *CompiledGraph,
 	id string,
-) ([]string, error) {
+) (dependencyDecision, error) {
 	degree, exists := s.remaining[id]
+
 	if !exists {
-		return nil, fmt.Errorf(
+		return dependencyDecision{}, fmt.Errorf(
 			"%w: %q",
 			ErrNodeNotFound,
 			id,
@@ -235,7 +253,7 @@ func (s *routingState) activeDependencies(
 	}
 
 	if degree != 0 {
-		return nil, fmt.Errorf(
+		return dependencyDecision{}, fmt.Errorf(
 			"%w: node=%q remaining=%d",
 			ErrDependencyNotReady,
 			id,
@@ -245,11 +263,12 @@ func (s *routingState) activeDependencies(
 
 	dependencies := graph.dependencies[id]
 
-	active := make(
-		[]string,
-		0,
-		len(dependencies),
-	)
+	decision := dependencyDecision{
+		ActiveDependencies:  make([]string, 0, len(dependencies)),
+		BlockedDependencies: make([]string, 0),
+	}
+
+	hasDegraded := false
 
 	for _, dependency := range dependencies {
 		edge := Edge{
@@ -258,35 +277,43 @@ func (s *routingState) activeDependencies(
 		}
 
 		status, exists := s.edges[edge]
+
 		if !exists {
-			return nil, fmt.Errorf(
-				"%w: %s -> %s",
+			return dependencyDecision{}, fmt.Errorf(
+				"%w: %+v",
 				ErrEdgeNotFound,
-				edge.From,
-				edge.To,
+				edge,
 			)
 		}
 
 		switch status {
 		case edgeActive:
-			active = append(
-				active,
+			decision.ActiveDependencies = append(
+				decision.ActiveDependencies,
 				dependency,
 			)
+
+		case edgeBlocked:
+			decision.BlockedDependencies = append(
+				decision.BlockedDependencies,
+				dependency,
+			)
+
+		case edgeDegraded:
+			hasDegraded = true
 
 		case edgeInactive:
 			continue
 
 		case edgePending:
-			return nil, fmt.Errorf(
-				"%w: %s -> %s",
+			return dependencyDecision{}, fmt.Errorf(
+				"%w: %+v",
 				ErrDependencyNotReady,
-				edge.From,
-				edge.To,
+				edge,
 			)
 
 		default:
-			return nil, fmt.Errorf(
+			return dependencyDecision{}, fmt.Errorf(
 				"%w: edge=%+v status=%s",
 				ErrInvalidRoutingState,
 				edge,
@@ -295,5 +322,25 @@ func (s *routingState) activeDependencies(
 		}
 	}
 
-	return active, nil
+	decision.ShouldExecute =
+		len(decision.BlockedDependencies) == 0 &&
+			(len(dependencies) == 0 ||
+				len(decision.ActiveDependencies) > 0 ||
+				hasDegraded)
+
+	return decision, nil
+}
+
+// skipError 区分正常跳过和强依赖失败导致的跳过。
+func (d dependencyDecision) skipError(id string) error {
+	if len(d.BlockedDependencies) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf(
+		"%w: node=%q dependencies=%v",
+		ErrDependencyFailed,
+		id,
+		d.BlockedDependencies,
+	)
 }
