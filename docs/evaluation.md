@@ -221,3 +221,94 @@ V0.1 数据来自单次历史运行，不代表平均性能。
 
 模型 Verification 通过不等同于真实任务成功，
 需要结合实际工具证据判断结果正确性。
+# V0.3 Evaluation
+
+## 1. Evaluation Goals
+
+验证 Graph Engine、DAG Planner、并发 Agent Runtime 及 CLI 的集成行为，区分执行链路成功与真实任务成功。
+
+## 2. Unit Tests and Regression
+
+| Test Category | Status |
+|---------------|--------|
+| Graph Compile / Cycle Detection | Pending |
+| Concurrent Scheduler / Cancellation | Pending |
+| Conditional Edge / Failure Policy | Pending |
+| DAG Planner / Builder | Pending |
+| Shared Budget / Event Sequencing | Pending |
+| DAG Task Isolation / Usage Aggregation | Pending |
+| CLI DAG / Streaming | Pending |
+| ReAct / Planned Compatibility | Pending |
+
+Pending 表示尚未取得当前最终版本的完整本地通过记录，并非没有测试代码。
+
+```bash
+go test -race -count=20 ./framework/graph/...
+go test -race -count=20 ./harness/runtime/...
+go test -race ./internal/cli/...
+go test -race ./...
+go vet ./...
+go build ./...
+```
+
+## 3. Test Task
+
+复用服务故障诊断场景：读取 server.json、server.log，检查配置中的端口是否被占用，并基于证据解释故障原因。
+
+仓库已有 `testdata/configs/server.json` 与 `testdata/logs/server.log`，配置端口为 11434，日志包含历史 bind 错误。
+
+复测必须通过 `--config-root ./testdata/configs` 和 `--log-root ./testdata/logs` 指定允许读取的目录，并以实时工具结果核对当前端口状态。不能从历史日志单独推断当前进程归属或实际故障因果关系。
+
+## 4. Observed DAG Run
+
+以下数据来自 Commit 44 课程中用户提供的单次实际 CLI 输出；原始 ZIP 中没有这份运行记录，模型及环境完整参数未提供。
+
+| Metric | Observed Run |
+|--------|--------------|
+| Mode | DAG |
+| Tasks | 3 |
+| Model Calls | 8 |
+| Tool Calls | 2 |
+| Input Tokens | 4610 |
+| Output Tokens | 2844 |
+| Total Tokens | 7454 |
+| Duration | 61.571299083s |
+| Runtime Status | succeeded |
+| Verification | passed=true |
+| Actual Task Success | Failed |
+
+| Task | Dependency | Runtime Status | Duration | Actual Outcome |
+|------|------------|----------------|----------|----------------|
+| 1: 读取配置 | None | succeeded | 18.064291875s | 无法读取 server.json |
+| 2: 读取日志 | None | succeeded | 24.267993875s | 无法读取 server.log |
+| 3: 检查端口 | 1 | succeeded | 11.437203292s | 缺少端口配置，未完成检查 |
+
+成功节点提交顺序为 `1 -> 2 -> 3`。文件读取失败的具体根因没有从日志得到确认，不将路径错误当作既定事实。
+
+该案例证明 CLI、规划、调度及结果输出链路可运行，但必要工具证据缺失，任务实际失败，且模型 Verification 误判。仅凭这次输出不能确认并发收益或 Usage 是否完全无遗漏。
+
+## 5. Linear vs DAG Comparison
+
+使用同一模型、工具配置、用户目标与预算，分别执行多次，记录中位耗时和实际任务成功率。先完成正常场景验收，避免将失败运行与成功运行作性能对比。
+
+| Metric | Linear | DAG |
+|--------|--------|-----|
+| Successful Task Runs | Pending | Pending |
+| Median Duration | Pending | Pending |
+| Model Calls | Pending | Pending |
+| Tool Calls | Pending | Pending |
+| Input Tokens | Pending | Pending |
+| Output Tokens | Pending | Pending |
+| Actual Task Success Rate | Pending | Pending |
+
+## 6. Acceptance Criteria
+
+- [ ] 全量回归、Race Detector、go vet 及 build 通过。
+- [ ] 配置及日志读取成功，实时端口查询完成，最终结论与工具证据一致。
+- [ ] 验证全局预算、任务依赖、取消回收及事件归属。
+- [ ] 非流式、流式 DAG 与原有模式兼容。
+- [ ] 将必要工具失败但 Verification 通过的案例纳入后续 Evaluation。
+
+## 7. Conclusion
+
+V0.3 已观察到 DAG 执行链路运行成功，但尚未确认真实任务的正常路径通过及完整回归。执行状态、模型验证与用户目标完成度必须分别评估。不依据单次失败运行声明性能提升。

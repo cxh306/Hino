@@ -1,4 +1,6 @@
-# V0.2 Design Decisions
+# Design Decisions
+
+## V0.2
 
 ## ADR-08：泛型 Runnable
 
@@ -138,3 +140,102 @@ Agent Runtime 包含动态工具调用、预算、
 简单 Chain 不适合表达全部运行时行为。
 
 后续通过 Graph Engine 扩展复杂任务编排能力。
+## V0.3
+
+## ADR-18：Graph 构建、编译与执行分离
+
+### Decision
+
+Graph Builder 管理结构，CompiledGraph 保存经过校验的拓扑，每次 Run 独立创建调度状态。
+
+### Reason
+
+复用编译结果，避免非法依赖进入执行阶段；Framework 不依赖 Harness。
+
+### Trade-off
+
+只复制拓扑容器，不复制 Runnable 或条件闭包内部状态；Builder 不支持并发修改。
+
+## ADR-19：依赖感知的单写者调度
+
+### Decision
+
+使用 Ready Queue、入边解析计数及有界并发，调度主循环独占 GraphResult 与节点状态。
+
+### Reason
+
+避免层级同步屏障及共享 Map 竞争；终止时取消并等待已启动 Worker 退出。
+
+### Trade-off
+
+独立节点完成顺序不确定；Context 取消依赖组件协作，不能强制终止 Goroutine。
+
+## ADR-20：条件路由与失败传播分离
+
+### Decision
+
+使用 Pending、Active、Inactive、Blocked、Degraded 表达边状态。FailurePolicy 控制全局行为，DependencyType 控制局部失败传播。
+
+### Reason
+
+正常分支跳过与必要依赖失败具有不同语义；弱依赖允许降级但不隐藏错误。
+
+### Trade-off
+
+需要等待全部入边解析；不支持弱条件边或动态修改拓扑。条件判断错误仍全局终止。当前 DAG Agent 只使用普通强依赖和默认 Fail-Fast。
+
+## ADR-21：LLM 规划与确定性执行分离
+
+### Decision
+
+使用 Structured Output 生成 DAGPlan，校验任务引用，再复用 Graph.Compile 检测循环依赖。
+
+### Reason
+
+LLM 负责目标拆解，Harness 负责校验和执行控制。
+
+### Trade-off
+
+合法 DAG 不等同于合理规划；任务数限制为 8，依赖语义及工具可行性仍需验证。暂不让模型生成执行策略。
+
+## ADR-22：独立任务状态与共享 Run 资源
+
+### Decision
+
+每个子任务拥有独立 RunState；共享 BudgetTracker、EventEmitter，并按需要共享 Tool Gate。
+
+### Reason
+
+隔离 History，避免局部任务绕过全局预算；保持事件序号一致，并保护同一 Run 内非并发安全工具。
+
+### Trade-off
+
+组件仍需保证跨 Run 并发安全；事件背压可能影响 Worker；重复 System Prompt 可能增加输入 Token。
+
+## ADR-23：任务结束后统一汇总
+
+### Decision
+
+Worker 保存独立执行快照，Graph 完全退出后合并 Steps 和 Usage，调用计数直接读取共享预算。
+
+### Reason
+
+避免并发写父状态，并保留失败前已记录的执行证据。
+
+### Trade-off
+
+Step Index 按稳定任务顺序汇总，不代表并发时间顺序；缺失的服务端 Usage 无法补算。
+
+## ADR-24：复用 ReAct 与结果验证
+
+### Decision
+
+外层 DAG 调度，内层复用 ReAct Loop，图执行后复用 Synthesis 和 Verification。
+
+### Reason
+
+避免重复建设运行时；保留原有 ReAct 和线性 Planner。
+
+### Trade-off
+
+DAG 暂不自动 Replan。NodeSucceeded 与 RunSucceeded 不等同于任务成功，后续需结合结构化结果和确定性 Evaluation 改进。

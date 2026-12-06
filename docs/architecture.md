@@ -125,13 +125,42 @@ Model、Tool 和 Agent 可以通过 Adapter 接入 Runnable。
 
 Middleware 不依赖具体业务组件及 RunState。
 
+### 5.4 Graph Engine
+
+`framework/graph` 提供独立于 Agent 的通用 DAG 执行机制。
+
+```text
+Graph Builder (Node / Edge)
+    |
+    v
+CompiledGraph (Kahn / adjacency / in-degree)
+    |
+    v
+Executor / Concurrent Scheduler
+    |
+    v
+GraphResult (Outputs / NodeStates / ExecutionOrder)
+```
+
+- Node 通过 `Runnable[NodeInput, any]` 接入组件；NodeInput 仅包含直接激活依赖的输出。
+- Compile 校验非空图及循环依赖，构建邻接表、依赖表和入度表；不执行节点。
+- CompiledGraph 不保存 Run 状态，每次执行独立创建状态及路由信息。
+- Scheduler 使用 Ready Queue 和最大并发限制，由单写者主循环管理状态；Worker 仅返回执行结果。
+- 节点拥有独立子 Context，记录 Pending、Running、Succeeded、Failed、Canceled、Skipped 状态及耗时。
+- Conditional Edge 在运行时解析；等待所有入边完成解析，正常跳过继续传播 Inactive。
+- FailurePolicy 与 DependencyType 分离：默认 Fail-Fast，Continue 可保留独立分支；强依赖失败阻断，弱依赖失败允许降级，不传递虚假输出。
+- Continue 仍汇总节点错误；条件错误、调度错误与父 Context 取消仍终止全图。
+- 节点及条件函数支持 Panic Recovery；全局终止后等待已启动 Worker 退出。
+
+编译后的拓扑结构与执行状态分离，但 Runnable、条件闭包及输出内部的可变对象并不自动深拷贝，组件需遵循并发安全及只读约定。
+
 ## 6. Harness
 
 Harness 负责管理 Agent 的执行过程。
 
 ### 6.1 Agent Runtime
 
-支持 ReAct 和 Plan-and-Execute 两种执行模式。
+支持 ReAct、线性 Plan-and-Execute 和 DAG 三种执行模式。
 
 Runtime 负责：
 
@@ -140,11 +169,12 @@ Runtime 负责：
 - 消息更新
 - 任务规划
 - 结果验证
-- 有限重规划
+- 有限重规划（线性 Plan-and-Execute）
+- 结构化 DAG 规划及并发子任务执行
 
 ### 6.2 RunState
 
-每次 Agent Run 独立创建 RunState。
+每次 Agent Run 独立创建 RunState。DAG 子任务拥有独立 History、Steps、Usage 和 RunStatus，共享父 Run 的 BudgetTracker 与 EventEmitter。
 
 负责管理：
 
@@ -159,7 +189,9 @@ Runtime 负责：
 
 负责限制模型调用次数及工具调用次数。
 
-所有阶段共享当前 Run 的执行预算。
+所有阶段和 DAG 子任务共享当前 Run 的执行预算。
+
+通过 Mutex 保护计数及预算准入；AcquireModelCall 将额度扣减与唯一调用编号分配合为一次原子操作。工具批次预算必须依据剩余工具调用额度，而非模型额度。
 
 Retry 和 Fallback 必须经过相同的预算检查。
 
@@ -240,6 +272,50 @@ Fallback
 - run.finished
 - run.failed
 
+DAG 子任务事件使用 TaskID 标识归属。共享 EventEmitter 对序号分配与 Channel 发送进行串行化，避免并发事件乱序；消费方需持续消费或取消 Context。
+
+### 6.8 DAG Planner
+
+`DAGPlan` 由最多 8 个 `DAGTask` 组成，每个任务包含 ID、Goal 与 DependsOn。
+
+Planner 复用 Structured Output、PhasePlanning 和原有模型执行治理机制，不直接调用工具。先校验任务数量、ID、目标与依赖引用，再通过 DAGTaskFactory 构建 Runnable 节点，由 Graph.Compile 检测循环依赖。
+
+LLM 只生成任务与依赖，不决定并发度、预算、失败策略或条件函数。当前 DAG Agent 使用普通强依赖及默认 Fail-Fast。
+
+### 6.9 DAG Agent Runtime
+
+```text
+User Goal
+    |
+    v
+DAG Planner -> Validate -> Graph Compile
+    |
+    v
+Concurrent Scheduler (MaxConcurrent = 2)
+    |                      |
+    v                      v
+Task A ReAct Loop      Task B ReAct Loop
+    |                      |
+    v                      |
+Task C ReAct Loop          |
+    |______________________|
+    v
+Merge task records -> Synthesis -> Verification
+    |
+    v
+DAGRunResult
+```
+
+各子任务只接收目标与直接上游结果，不共享可变 History。任务级 RunState 共享全局预算与事件发送器；存在非 ParallelSafe 工具时，使用同一 Run 的 Tool Gate 串行化工具批次。
+
+Graph 执行结束且 Worker 退出后，统一汇总成功、失败和取消子任务已记录的 Usage 与 Steps，保留 TaskID 并重新分配 Step Index；调用计数直接读取共享预算，不重复累加。Synthesis 与 Verification 复用原有逻辑。DAG 模式暂不支持自动 Replan。
+
+NodeSucceeded 表示 Runnable 正常返回，不保证子任务目标达成。工具错误可能被 ReAct 转换为正常文本回答，模型 Verification 也可能误判；需要结合原始工具证据判断任务成功。
+
+### 6.10 CLI
+
+`internal/cli` 负责模式分发、执行配置及输出渲染。DAG 接入使用 RunDAG / RunDAGStream，复用原有最终结果统计，额外展示任务图、节点状态、部分结果和 Verification。并发 TextDelta 按 TaskID 与 ModelCall 缓冲输出，避免不同任务文本交叉。
+
 ## 7. Framework 与 Harness 的边界
 
 Framework 提供通用执行机制。
@@ -251,15 +327,17 @@ Framework 不依赖 Agent Runtime。
 Harness 可以复用 Framework 能力，但不要求所有
 Agent 逻辑都必须转换为 Runnable 或 Chain。
 
-## 8. V0.3 演进方向
+## 8. V0.4 演进方向
 
-引入 Graph Engine，支持：
+V0.3 已建立 Graph Engine 与 DAG Agent 的实现链路。
+后续重点转向 Advanced Harness / Context Engineering：
 
-- Node / Edge
-- DAG Validation
-- Topological Sort
-- Dependency-aware Scheduling
-- Concurrent Node Execution
-- Conditional Branch
-- Node State Isolation
-- Result Aggregation
+- Tool Result Reduction
+- Artifact Offloading
+- Context Summarization
+- Memory Management
+- MCP 与 Skills
+- 工具权限治理
+
+不提前扩展通用 Graph 调度能力；通过实际任务驱动后续设计。
+版本验收及已知限制见 [Evaluation](evaluation.md) 与 [Limitations](limitations.md)。
