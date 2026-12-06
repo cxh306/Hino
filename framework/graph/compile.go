@@ -18,6 +18,8 @@ type CompiledGraph struct {
 	dependencies map[string][]string
 	inDegrees    map[string]int
 	order        []string
+
+	conditions map[Edge]EdgeCondition
 }
 
 func (g *Graph) Compile() (*CompiledGraph, error) {
@@ -30,18 +32,16 @@ func (g *Graph) Compile() (*CompiledGraph, error) {
 		children:     make(map[string][]string, len(g.nodes)),
 		dependencies: make(map[string][]string, len(g.nodes)),
 		inDegrees:    make(map[string]int, len(g.nodes)),
+		conditions:   maps.Clone(g.conditions),
 	}
 
-	// 初始化所有节点，包括孤立节点。
 	for id := range compiled.nodes {
 		compiled.children[id] = []string{}
 		compiled.dependencies[id] = []string{}
 		compiled.inDegrees[id] = 0
 	}
 
-	// Edges() 已按 From、To 排序。
-	// 因此构建出的 children 和 dependencies
-	// 同样具有确定性顺序。
+	// 普通边和条件边均参与拓扑排序。
 	for _, edge := range g.Edges() {
 		compiled.children[edge.From] = append(
 			compiled.children[edge.From],
@@ -82,7 +82,6 @@ func topologicalSort(
 	queue := make([]string, 0, len(remaining))
 	order := make([]string, 0, len(remaining))
 
-	// 找到所有入度为 0 的节点。
 	for id, degree := range remaining {
 		if degree == 0 {
 			queue = append(queue, id)
@@ -91,13 +90,11 @@ func topologicalSort(
 
 	sort.Strings(queue)
 
-	// 使用 Slice 实现 FIFO Queue。
 	for head := 0; head < len(queue); head++ {
 		id := queue[head]
 
 		order = append(order, id)
 
-		// 当前节点已处理，更新下游节点入度。
 		for _, child := range children[id] {
 			remaining[child]--
 
@@ -107,7 +104,6 @@ func topologicalSort(
 		}
 	}
 
-	// 存在无法处理的节点，说明图中存在环。
 	if len(order) != len(inDegrees) {
 		return nil, ErrCycleDetected
 	}
@@ -135,23 +131,18 @@ func (g *CompiledGraph) Nodes() []Node {
 	return nodes
 }
 
-// Dependencies 返回直接上游节点。
 func (g *CompiledGraph) Dependencies(id string) []string {
 	return append([]string{}, g.dependencies[id]...)
 }
 
-// Children 返回直接下游节点。
 func (g *CompiledGraph) Children(id string) []string {
 	return append([]string{}, g.children[id]...)
 }
 
-// InDegrees 返回初始入度表的副本。
-// 后续每次 Graph Run 都可以独立修改该副本。
 func (g *CompiledGraph) InDegrees() map[string]int {
 	return maps.Clone(g.inDegrees)
 }
 
-// TopologicalOrder 返回拓扑排序结果的副本。
 func (g *CompiledGraph) TopologicalOrder() []string {
 	return slices.Clone(g.order)
 }

@@ -11,17 +11,20 @@ var (
 	ErrNodeNotFound  = errors.New("node not found")
 	ErrDuplicateEdge = errors.New("duplicate edge")
 	ErrSelfLoop      = errors.New("self loop is not allowed")
+	ErrNilCondition  = errors.New("edge condition is nil")
 )
 
 type Graph struct {
-	nodes map[string]Node
-	edges map[Edge]struct{}
+	nodes      map[string]Node
+	edges      map[Edge]struct{}
+	conditions map[Edge]EdgeCondition
 }
 
 func NewGraph() *Graph {
 	return &Graph{
-		nodes: make(map[string]Node),
-		edges: make(map[Edge]struct{}),
+		nodes:      make(map[string]Node),
+		edges:      make(map[Edge]struct{}),
+		conditions: make(map[Edge]EdgeCondition),
 	}
 }
 
@@ -95,6 +98,32 @@ func (g *Graph) AddEdge(from, to string) error {
 	return nil
 }
 
+func (g *Graph) AddConditionalEdge(
+	from string,
+	to string,
+	condition EdgeCondition,
+) error {
+	if condition == nil {
+		return ErrNilCondition
+	}
+
+	// 复用普通边的节点校验、重复校验及自环校验。
+	if err := g.AddEdge(from, to); err != nil {
+		return err
+	}
+
+	if g.conditions == nil {
+		g.conditions = make(map[Edge]EdgeCondition)
+	}
+
+	g.conditions[Edge{
+		From: from,
+		To:   to,
+	}] = condition
+
+	return nil
+}
+
 func (g *Graph) GetNode(id string) (Node, bool) {
 	node, exists := g.nodes[id]
 
@@ -133,7 +162,6 @@ func (g *Graph) Edges() []Edge {
 	return edges
 }
 
-// Dependencies 返回指定节点的直接上游依赖。
 func (g *Graph) Dependencies(id string) []string {
 	dependencies := make([]string, 0)
 
@@ -151,7 +179,6 @@ func (g *Graph) Dependencies(id string) []string {
 	return dependencies
 }
 
-// Children 返回指定节点的直接下游节点。
 func (g *Graph) Children(id string) []string {
 	children := make([]string, 0)
 

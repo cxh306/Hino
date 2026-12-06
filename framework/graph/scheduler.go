@@ -40,7 +40,6 @@ func (e *Executor) ExecuteConcurrent(
 
 	result = newGraphResult(e.graph)
 
-	// 该清理操作在所有 Worker 退出后执行。
 	defer func() {
 		if err := result.finishUnfinished(); err != nil {
 			runErr = errors.Join(runErr, err)
@@ -59,11 +58,12 @@ func (e *Executor) ExecuteConcurrent(
 	childCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	remaining := e.graph.InDegrees()
+	// 每次运行创建独立的 Routing State。
+	routing := newRoutingState(e.graph)
 
 	ready := make([]string, 0, nodeCount)
 
-	for id, degree := range remaining {
+	for id, degree := range routing.remaining {
 		if degree == 0 {
 			ready = append(ready, id)
 		}
@@ -79,6 +79,9 @@ func (e *Executor) ExecuteConcurrent(
 	var wg sync.WaitGroup
 
 	running := 0
+
+	// 已经进入 Succeeded 或 Skipped 的节点数量。
+	settled := 0
 
 	var firstErr error
 
@@ -99,7 +102,10 @@ func (e *Executor) ExecuteConcurrent(
 			}
 		}
 
+		// ============================
 		// Dispatch
+		// ============================
+
 		for firstErr == nil &&
 			len(ready) > 0 &&
 			running < maxConcurrent {
@@ -122,8 +128,55 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
+			dependencies, err := routing.activeDependencies(
+				e.graph,
+				id,
+			)
+			if err != nil {
+				stop(err)
+				break
+			}
+
+			// 非根节点且没有任何 Active 入边。
+			if len(e.graph.dependencies[id]) > 0 &&
+				len(dependencies) == 0 {
+
+				if err := result.finishNode(
+					id,
+					NodeSkipped,
+					nil,
+				); err != nil {
+					stop(err)
+					break
+				}
+
+				settled++
+
+				// Skipped 节点的所有出边均失活。
+				newReady, err := routing.resolveOutgoing(
+					childCtx,
+					e.graph,
+					id,
+					NodeSkipped,
+					nil,
+				)
+				if err != nil {
+					stop(err)
+					break
+				}
+
+				ready = append(
+					ready,
+					newReady...,
+				)
+
+				// 不启动 Goroutine，不占用并发额度。
+				continue
+			}
+
+			// 仅传递 Active 入边对应的输出。
 			input, err := buildNodeInput(
-				e.graph.dependencies[id],
+				dependencies,
 				result.Outputs,
 			)
 			if err != nil {
@@ -156,6 +209,10 @@ func (e *Executor) ExecuteConcurrent(
 			}(node, input)
 		}
 
+		// ============================
+		// 判断调度是否结束
+		// ============================
+
 		if running == 0 {
 			if firstErr != nil {
 				break
@@ -166,22 +223,29 @@ func (e *Executor) ExecuteConcurrent(
 				break
 			}
 
-			if len(result.Outputs) == nodeCount {
+			// 不能再使用 len(result.Outputs)。
+			// Skipped 节点不会产生 Output。
+			if settled == nodeCount {
 				break
 			}
 
 			stop(fmt.Errorf(
-				"%w: completed=%d total=%d",
+				"%w: settled=%d total=%d",
 				ErrSchedulerStalled,
-				len(result.Outputs),
+				settled,
 				nodeCount,
 			))
 
 			break
 		}
 
-		// Fail-Fast 后排空正在运行的节点。
+		// ============================
+		// Drain
+		// ============================
+
 		if firstErr != nil {
+			// 前面已经判断 running > 0，
+			// 因此仍然存在尚未接收的节点结果。
 			execution := <-completed
 
 			running--
@@ -201,7 +265,10 @@ func (e *Executor) ExecuteConcurrent(
 			continue
 		}
 
+		// ============================
 		// Receive
+		// ============================
+
 		select {
 		case <-ctx.Done():
 			stop(ctx.Err())
@@ -242,7 +309,7 @@ func (e *Executor) ExecuteConcurrent(
 				continue
 			}
 
-			// Running -> Succeeded
+			// 先提交节点成功结果。
 			if err := result.commitNode(
 				execution.id,
 				execution.output,
@@ -251,28 +318,33 @@ func (e *Executor) ExecuteConcurrent(
 				continue
 			}
 
-			// 更新下游节点入度。
-			for _, child := range e.graph.children[execution.id] {
-				remaining[child]--
+			settled++
 
-				if remaining[child] == 0 {
-					ready = append(ready, child)
-				}
+			// 再根据节点输出解析所有出边。
+			newReady, err := routing.resolveOutgoing(
+				childCtx,
+				e.graph,
+				execution.id,
+				NodeSucceeded,
+				execution.output,
+			)
+			if err != nil {
+				stop(err)
+				continue
 			}
+
+			ready = append(
+				ready,
+				newReady...,
+			)
 		}
 	}
 
-	// 回收所有已经启动的 Worker。
 	wg.Wait()
 
-	// defer 中将剩余 Pending 节点标记为 Skipped。
 	return result, firstErr
 }
 
-// executeScheduledNode 为串行和并发执行提供统一的节点调用入口。
-//
-// Worker 只负责节点调用，不修改 NodeState、
-// Outputs、ExecutionOrder 等调度状态。
 func executeScheduledNode(
 	ctx context.Context,
 	node Node,

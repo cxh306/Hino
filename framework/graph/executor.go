@@ -45,6 +45,8 @@ func (e *Executor) Execute(
 ) (result GraphResult, runErr error) {
 	result = newGraphResult(e.graph)
 
+	routing := newRoutingState(e.graph)
+
 	defer func() {
 		if err := result.finishUnfinished(); err != nil {
 			runErr = errors.Join(runErr, err)
@@ -65,8 +67,44 @@ func (e *Executor) Execute(
 			)
 		}
 
+		dependencies, err := routing.activeDependencies(
+			e.graph,
+			id,
+		)
+		if err != nil {
+			return result, err
+		}
+
+		// 非根节点且所有入边均未激活。
+		if len(e.graph.dependencies[id]) > 0 &&
+			len(dependencies) == 0 {
+
+			if err := result.finishNode(
+				id,
+				NodeSkipped,
+				nil,
+			); err != nil {
+				return result, err
+			}
+
+			// 向下游传播 Skipped 状态。
+			_, err := routing.resolveOutgoing(
+				ctx,
+				e.graph,
+				id,
+				NodeSkipped,
+				nil,
+			)
+			if err != nil {
+				return result, err
+			}
+
+			continue
+		}
+
+		// 仅使用 Active 入边对应的上游输出。
 		input, err := buildNodeInput(
-			e.graph.dependencies[id],
+			dependencies,
 			result.Outputs,
 		)
 		if err != nil {
@@ -122,6 +160,18 @@ func (e *Executor) Execute(
 			id,
 			execution.output,
 		); err != nil {
+			return result, err
+		}
+
+		// 节点成功提交后，根据输出解析所有出边。
+		_, err = routing.resolveOutgoing(
+			ctx,
+			e.graph,
+			id,
+			NodeSucceeded,
+			execution.output,
+		)
+		if err != nil {
 			return result, err
 		}
 	}
