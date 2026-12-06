@@ -42,9 +42,11 @@ func Run(
 	}
 
 	config, err := parseConfig(args[1:], stderr)
+
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
+
 	if err != nil {
 		return err
 	}
@@ -54,7 +56,6 @@ func Run(
 		return err
 	}
 
-	// 控制整个 Agent Run 的生命周期。
 	ctx, cancel := context.WithTimeout(
 		ctx,
 		config.Timeout,
@@ -117,6 +118,47 @@ func Run(
 
 		result = planned.RunResult
 		runErr = err
+
+	case config.Mode == ModeDAG && !config.Stream:
+		dagResult, err := agent.RunDAG(
+			ctx,
+			runID,
+			config.Prompt,
+		)
+
+		return renderDAGResult(
+			stdout,
+			stderr,
+			dagResult,
+			err,
+		)
+
+	case config.Mode == ModeDAG && config.Stream:
+		events, results := agent.RunDAGStream(
+			ctx,
+			runID,
+			config.Prompt,
+		)
+
+		dagResult, err := consumeStream(
+			events,
+			results,
+			stderr,
+			cancel,
+		)
+
+		return renderDAGResult(
+			stdout,
+			stderr,
+			dagResult,
+			err,
+		)
+
+	default:
+		return fmt.Errorf(
+			"unsupported mode: %s",
+			config.Mode,
+		)
 	}
 
 	return renderResult(
@@ -127,7 +169,7 @@ func Run(
 	)
 }
 
-// consumeStream 统一消费两种 Streaming Run。
+// consumeStream 统一消费三种 Streaming Run。
 func consumeStream[T any](
 	events <-chan runtime.AgentEvent,
 	results <-chan runtime.StreamResult[T],
@@ -136,6 +178,8 @@ func consumeStream[T any](
 ) (T, error) {
 	var renderErr error
 
+	renderer := newStreamRenderer(writer)
+
 	for event := range events {
 		if renderErr != nil {
 			// 输出失败后继续排空 Channel，
@@ -143,7 +187,7 @@ func consumeStream[T any](
 			continue
 		}
 
-		if err := renderEvent(writer, event); err != nil {
+		if err := renderer.Render(event); err != nil {
 			renderErr = err
 			cancel()
 		}

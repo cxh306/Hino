@@ -16,6 +16,7 @@ const (
 
 	ModeReAct   = "react"
 	ModePlanned = "planned"
+	ModeDAG     = "dag"
 )
 
 type Config struct {
@@ -52,10 +53,7 @@ func parseConfig(
 ) (Config, error) {
 	var config Config
 
-	fs := flag.NewFlagSet(
-		"run",
-		flag.ContinueOnError,
-	)
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 
 	fs.SetOutput(output)
 
@@ -84,7 +82,7 @@ func parseConfig(
 		&config.Mode,
 		"mode",
 		ModeReAct,
-		"execution mode: react or planned",
+		"execution mode: react, planned or dag",
 	)
 
 	fs.BoolVar(
@@ -170,30 +168,35 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.Provider) == "" {
 		return errors.New("provider is required")
 	}
+
 	switch c.Mode {
-	case ModeReAct, ModePlanned:
+	case ModeReAct, ModePlanned, ModeDAG:
 	default:
 		return fmt.Errorf(
 			"unsupported mode: %s",
 			c.Mode,
 		)
 	}
+
 	for phase, modelName := range c.PhaseModels {
-		if err := validatePhaseModel(phase, modelName); err != nil {
+		if err := validatePhaseModel(
+			phase,
+			modelName,
+		); err != nil {
 			return err
 		}
 	}
 
 	if strings.TrimSpace(c.Model) == "" {
-		return fmt.Errorf("model is required")
+		return errors.New("model is required")
 	}
 
 	if strings.TrimSpace(c.Prompt) == "" {
-		return fmt.Errorf("prompt is required")
+		return errors.New("prompt is required")
 	}
 
 	if c.Timeout <= 0 {
-		return fmt.Errorf("timeout must be positive")
+		return errors.New("timeout must be positive")
 	}
 
 	return nil
