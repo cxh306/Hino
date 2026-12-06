@@ -1,6 +1,9 @@
 package runtime
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 type RunBudget struct {
 	MaxModelCalls int
@@ -27,7 +30,10 @@ func (b RunBudget) Validate() error {
 
 // BudgetTracker 由单次 Run 的所有者管理，不支持并发修改。
 type BudgetTracker struct {
-	budget     RunBudget
+	mu sync.Mutex
+
+	budget RunBudget
+
 	modelCalls int
 	toolCalls  int
 }
@@ -44,9 +50,8 @@ func NewBudgetTracker(
 	}, nil
 }
 
-// ConsumeModelCall 在调用模型之前扣减预算。
-func (b *BudgetTracker) ConsumeModelCall() error {
-	if b.RemainingModelCalls() <= 0 {
+func (b *BudgetTracker) consumeModelCallLocked() error {
+	if b.remainingModelCalls() <= 0 {
 		return fmt.Errorf(
 			"%w: %w",
 			ErrBudgetExceeded,
@@ -59,8 +64,24 @@ func (b *BudgetTracker) ConsumeModelCall() error {
 	return nil
 }
 
-// ConsumeToolCalls 对整个工具批次进行预算准入。
-func (b *BudgetTracker) ConsumeToolCalls(n int) error {
+func (b *BudgetTracker) AcquireModelCall() (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if err := b.consumeModelCallLocked(); err != nil {
+		return 0, err
+	}
+
+	return b.modelCalls, nil
+}
+
+// ConsumeModelCall 在调用模型之前扣减预算。
+func (b *BudgetTracker) ConsumeModelCall() error {
+	_, err := b.AcquireModelCall()
+	return err
+}
+
+func (b *BudgetTracker) consumeToolCallsLocked(n int) error {
 	if n < 0 {
 		return fmt.Errorf(
 			"%w: tool call count cannot be negative",
@@ -68,13 +89,13 @@ func (b *BudgetTracker) ConsumeToolCalls(n int) error {
 		)
 	}
 
-	if n > b.RemainingToolCalls() {
+	if n > b.remainingToolCalls() {
 		return fmt.Errorf(
 			"%w: %w: requested=%d, remaining=%d",
 			ErrBudgetExceeded,
 			ErrToolBudgetExceeded,
 			n,
-			b.RemainingToolCalls(),
+			b.remainingToolCalls(),
 		)
 	}
 
@@ -83,18 +104,56 @@ func (b *BudgetTracker) ConsumeToolCalls(n int) error {
 	return nil
 }
 
+// ConsumeToolCalls 对整个工具批次进行预算准入。
+func (b *BudgetTracker) ConsumeToolCalls(n int) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.consumeToolCallsLocked(n)
+}
+
 func (b *BudgetTracker) ModelCalls() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	return b.modelCalls
 }
 
 func (b *BudgetTracker) ToolCalls() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	return b.toolCalls
 }
 
-func (b *BudgetTracker) RemainingModelCalls() int {
+func (b *BudgetTracker) remainingModelCalls() int {
 	return b.budget.MaxModelCalls - b.modelCalls
 }
 
-func (b *BudgetTracker) RemainingToolCalls() int {
+func (b *BudgetTracker) RemainingModelCalls() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.remainingModelCalls()
+}
+
+func (b *BudgetTracker) remainingToolCalls() int {
 	return b.budget.MaxToolCalls - b.toolCalls
+}
+
+func (b *BudgetTracker) RemainingToolCalls() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.remainingToolCalls()
+}
+
+func (b *BudgetTracker) Counts() (
+	modelCalls int,
+	toolCalls int,
+) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.modelCalls, b.toolCalls
 }

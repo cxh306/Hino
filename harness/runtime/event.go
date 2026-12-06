@@ -48,4 +48,6 @@ type AgentEvent struct {
 
 	Status RunStatus
 	Error  string
+
+	TaskID string
 }

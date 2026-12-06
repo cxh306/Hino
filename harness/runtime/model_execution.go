@@ -123,11 +123,11 @@ func (a *Agent) invokeModelOnce(
 		return nil, err
 	}
 
-	if err := state.Budget().ConsumeModelCall(); err != nil {
+	modelCall, err := state.Budget().AcquireModelCall()
+	if err != nil {
 		return nil, &modelExecutionStop{err: err}
 	}
-
-	modelCall := state.Budget().ModelCalls()
+	state.lastModelCall = modelCall
 
 	if err := state.emit(ctx, AgentEvent{
 		Type:      EventModelStarted,

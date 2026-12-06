@@ -311,7 +311,7 @@ func (a *Agent) executeTurn(
 		toolNames = append(toolNames, call.Name)
 	}
 
-	modelCall := state.Budget().ModelCalls()
+	modelCall := state.lastModelCall
 	// 10. 发送 ToolBatchStarted。
 	if err := state.emit(ctx, AgentEvent{
 		Type:      EventToolBatchStarted,
@@ -323,7 +323,11 @@ func (a *Agent) executeTurn(
 	}
 
 	// 11. 执行工具。
-	results, err := a.executor.Execute(ctx, calls)
+	results, err := a.executeToolBatch(
+		ctx,
+		state,
+		calls,
+	)
 	if err != nil {
 		return schema.Message{}, false, err
 	}

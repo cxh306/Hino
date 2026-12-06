@@ -44,6 +44,8 @@ type StepRecord struct {
 
 	StartedAt  time.Time
 	FinishedAt time.Time
+
+	TaskID string
 }
 
 func (s StepRecord) Clone() StepRecord {
@@ -90,6 +92,38 @@ type RunState struct {
 	result  RunResult
 	tracker *BudgetTracker
 	emitter *eventEmitter
+
+	taskID        string
+	toolGate      toolGate
+	lastModelCall int
+}
+
+func newTaskRunState(
+	parent *RunState,
+	taskID string,
+	history []schema.Message,
+) (*RunState, error) {
+	state, err := NewRunState(
+		parent.result.RunID,
+		history,
+		parent.tracker.budget,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 子任务使用独立的 History、Steps 和 Usage，
+	// 但共享父任务的预算及事件发送器。
+	state.tracker = parent.tracker
+	state.emitter = parent.emitter
+	state.toolGate = parent.toolGate
+	state.taskID = taskID
+
+	if err := state.Start(); err != nil {
+		return nil, err
+	}
+
+	return state, nil
 }
 
 func (s *RunState) emit(
@@ -99,6 +133,8 @@ func (s *RunState) emit(
 	if s.emitter == nil {
 		return nil
 	}
+
+	event.TaskID = s.taskID
 
 	return s.emitter.emit(ctx, event)
 }
@@ -180,6 +216,7 @@ func (s *RunState) RecordStep(step StepRecord) error {
 	}
 
 	step = step.Clone()
+	step.TaskID = s.taskID
 	step.Index = len(s.result.Steps) + 1
 
 	s.result.Steps = append(
@@ -240,8 +277,7 @@ func (s *RunState) Finish(
 func (s *RunState) Snapshot() RunResult {
 	result := s.result.Clone()
 
-	result.ModelCalls = s.tracker.ModelCalls()
-	result.ToolCalls = s.tracker.ToolCalls()
+	result.ModelCalls, result.ToolCalls = s.tracker.Counts()
 
 	return result
 }
