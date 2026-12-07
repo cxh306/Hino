@@ -57,16 +57,13 @@ func Run(
 		return err
 	}
 
-	agent, err := BuildAgent(config)
+	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
+	defer cancel()
+
+	agent, err := buildAgent(ctx, config)
 	if err != nil {
 		return err
 	}
-
-	ctx, cancel := context.WithTimeout(
-		ctx,
-		config.Timeout,
-	)
-	defer cancel()
 
 	runID := fmt.Sprintf(
 		"run_%d",

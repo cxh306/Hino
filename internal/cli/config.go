@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hino/components/mcp"
 	"hino/harness/artifact"
 	"hino/harness/contextmgr"
 )
@@ -41,6 +42,8 @@ type Config struct {
 	ArtifactRoot       string
 	Summarization      contextmgr.SummarizationConfig
 	MemoryDir          string
+	MCPEndpoint        string
+	MCPTools           string
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -158,6 +161,9 @@ func parseConfig(
 
 	fs.StringVar(&config.MemoryDir, "memory-dir", "", "directory for explicit cross-run memory; empty disables memory")
 
+	fs.StringVar(&config.MCPEndpoint, "mcp-endpoint", "", "local stateless MCP HTTP endpoint; empty disables MCP")
+	fs.StringVar(&config.MCPTools, "mcp-tools", "", "explicit comma-separated allowlist of MCP tool names")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -182,6 +188,10 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
+	if err := validateMCPConfig(c); err != nil {
+		return err
+	}
+
 	if c.MemoryDir != "" && strings.TrimSpace(c.MemoryDir) == "" {
 		return errors.New("memory directory cannot be blank")
 	}
@@ -229,4 +239,18 @@ func (c Config) Validate() error {
 	}
 
 	return nil
+}
+
+func validateMCPConfig(c Config) error {
+	if c.MCPEndpoint == "" && c.MCPTools == "" {
+		return nil
+	}
+	if c.MCPEndpoint == "" || c.MCPTools == "" {
+		return errors.New("MCP requires both --mcp-endpoint and --mcp-tools")
+	}
+	if err := mcp.ValidateEndpoint(c.MCPEndpoint); err != nil {
+		return err
+	}
+	_, err := mcp.ParseToolNames(c.MCPTools)
+	return err
 }
