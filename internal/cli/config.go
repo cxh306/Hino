@@ -40,6 +40,7 @@ type Config struct {
 	MaxToolResultRunes int
 	ArtifactRoot       string
 	Summarization      contextmgr.SummarizationConfig
+	MemoryDir          string
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -155,6 +156,8 @@ func parseConfig(
 	fs.IntVar(&config.Summarization.KeepRecent, "summary-keep-recent", 2, "recent complete execution units to retain")
 	fs.IntVar(&config.Summarization.MaxOutputTokens, "summary-max-output-tokens", 1024, "maximum summary output tokens")
 
+	fs.StringVar(&config.MemoryDir, "memory-dir", "", "directory for explicit cross-run memory; empty disables memory")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -179,6 +182,9 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
+	if c.MemoryDir != "" && strings.TrimSpace(c.MemoryDir) == "" {
+		return errors.New("memory directory cannot be blank")
+	}
 	if err := c.Summarization.Validate(); err != nil {
 		return err
 	}

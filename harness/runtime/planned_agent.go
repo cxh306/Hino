@@ -58,6 +58,10 @@ func (a *Agent) runPlanned(
 		return finish("", err)
 	}
 
+	if err := a.loadRunMemory(ctx, state, goal); err != nil {
+		return finish("", err)
+	}
+
 	// 2. 生成初始计划。
 	plan, err := a.createPlan(
 		ctx,

@@ -39,3 +39,6 @@ coverage.html
 
 # Local artifact evidence
 /.hino/artifacts/
+
+# Local cross-run memory
+/.hino/memory/

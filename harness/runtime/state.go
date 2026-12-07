@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"hino/harness/memory"
 	"hino/schema"
 )
 
@@ -99,6 +100,7 @@ type RunState struct {
 	lastModelCall int
 	artifacts     *runArtifacts
 	hasSummary    bool
+	memory        []memory.Note // 根 Run 检索后只读，DAG 子任务共享
 }
 
 func newTaskRunState(
@@ -121,6 +123,7 @@ func newTaskRunState(
 	state.emitter = parent.emitter
 	state.toolGate = parent.toolGate
 	state.artifacts = parent.artifacts
+	state.memory = parent.memory
 	state.result.ArtifactDir = parent.result.ArtifactDir
 	state.taskID = taskID
 

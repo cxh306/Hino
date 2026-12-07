@@ -94,6 +94,9 @@ func (a *Agent) runDAGWithEmitter(
 		return result, err
 	}
 
+	if err := a.loadRunMemory(ctx, state, goal); err != nil {
+		return result, err
+	}
 	return a.runDAG(ctx, state, goal)
 }
 

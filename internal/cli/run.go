@@ -14,6 +14,9 @@ import (
 const usage = `Usage:
   hino run [options] <prompt>
   hino run --help
+  hino memory put --dir <path> --key <keyword> <note>
+  hino memory search --dir <path> <query>
+  hino memory delete --dir <path> --key <keyword>
 `
 
 func Run(
@@ -30,6 +33,9 @@ func Run(
 	case "-h", "--help", "help":
 		_, err := fmt.Fprint(stdout, usage)
 		return err
+
+	case "memory":
+		return runMemory(ctx, args[1:], stdout, stderr)
 
 	case "run":
 		// 继续执行。

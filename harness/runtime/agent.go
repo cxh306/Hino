@@ -11,6 +11,7 @@ import (
 	"hino/components/structured"
 	"hino/components/tool"
 	"hino/harness/contextmgr"
+	"hino/harness/memory"
 	"hino/schema"
 )
 
@@ -25,6 +26,7 @@ type AgentConfig struct {
 	MaxToolResultRunes int
 	ArtifactRoot       string
 	Summarization      contextmgr.SummarizationConfig
+	MemoryDir          string
 }
 
 type Agent struct {
@@ -36,6 +38,7 @@ type Agent struct {
 	config         AgentConfig
 
 	schemaRegistry *structured.SchemaRegistry
+	memoryStore    *memory.LocalStore
 }
 
 func NewAgent(
@@ -99,7 +102,15 @@ func NewAgent(
 	if err != nil {
 		return nil, err
 	}
+	var memoryStore *memory.LocalStore
+	if config.MemoryDir != "" {
+		memoryStore, err = memory.NewLocalStore(config.MemoryDir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &Agent{
+		memoryStore:    memoryStore,
 		modelRouter:    modelRouter,
 		registry:       registry,
 		executor:       executor,
@@ -136,6 +147,10 @@ func (a *Agent) run(
 		Type:   EventRunStarted,
 		Status: RunRunning,
 	}); err != nil {
+		return finishRun(ctx, state, "", err)
+	}
+
+	if err := a.loadRunMemory(ctx, state, prompt); err != nil {
 		return finishRun(ctx, state, "", err)
 	}
 
@@ -263,7 +278,11 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, err
 	}
 
-	// 1. Context 管理。
+	// 1. Context 管理。记忆只进入请求副本，不写入运行历史。
+	request, err = a.attachRunMemory(state, request, phase)
+	if err != nil {
+		return schema.Message{}, false, err
+	}
 	prepared, _, err := a.contextMgr.Prepare(request)
 	if err != nil {
 		return schema.Message{}, false, err
