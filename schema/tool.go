@@ -22,4 +22,7 @@ type ToolResult struct {
 	Name    string
 	Content string
 	IsError bool
+
+	ArtifactID    string `json:",omitempty"`
+	OriginalRunes int    `json:",omitempty"`
 }

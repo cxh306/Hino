@@ -57,8 +57,9 @@ func (s StepRecord) Clone() StepRecord {
 
 // RunResult 是一次 Agent Run 的执行报告。
 type RunResult struct {
-	RunID  string
-	Status RunStatus
+	RunID       string
+	ArtifactDir string
+	Status      RunStatus
 
 	Answer string
 	Error  string
@@ -96,6 +97,7 @@ type RunState struct {
 	taskID        string
 	toolGate      toolGate
 	lastModelCall int
+	artifacts     *runArtifacts
 }
 
 func newTaskRunState(
@@ -117,6 +119,8 @@ func newTaskRunState(
 	state.tracker = parent.tracker
 	state.emitter = parent.emitter
 	state.toolGate = parent.toolGate
+	state.artifacts = parent.artifacts
+	state.result.ArtifactDir = parent.result.ArtifactDir
 	state.taskID = taskID
 
 	if err := state.Start(); err != nil {

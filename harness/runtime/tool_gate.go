@@ -61,5 +61,9 @@ func (a *Agent) executeToolBatch(
 	}
 	defer release()
 
-	return a.executor.Execute(ctx, calls)
+	executor := a.executor
+	if state.artifacts != nil {
+		executor = state.artifacts.executor
+	}
+	return executor.Execute(ctx, calls)
 }

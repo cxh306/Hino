@@ -36,3 +36,6 @@ coverage.html
 # Temporary files
 *.tmp
 *.swp
+
+# Local artifact evidence
+/.hino/artifacts/

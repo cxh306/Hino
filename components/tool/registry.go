@@ -2,6 +2,7 @@ package tool
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"sort"
 	"sync"
@@ -57,6 +58,13 @@ func (r *Registry) Register(t Tool) error {
 	r.tools[info.Name] = t
 
 	return nil
+}
+
+// Clone 复制注册表，不复制 Tool 实例。Tool 实例仍需满足原有并发约束。
+func (r *Registry) Clone() *Registry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return &Registry{tools: maps.Clone(r.tools)}
 }
 
 // Get 根据名称查找工具。

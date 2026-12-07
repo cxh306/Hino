@@ -145,5 +145,11 @@ func renderStats(
 		result.FinishedAt.Sub(result.StartedAt),
 	)
 
+	if err != nil {
+		return err
+	}
+	if result.ArtifactDir != "" {
+		_, err = fmt.Fprintf(writer, "Artifact directory: %s\n", result.ArtifactDir)
+	}
 	return err
 }

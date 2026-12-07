@@ -69,6 +69,10 @@ func (a *Agent) runDAGWithEmitter(
 		return result, err
 	}
 
+	if err := a.initRunArtifacts(state); err != nil {
+		return result, err
+	}
+
 	defer func() {
 		runErr = finishDAGState(
 			ctx,
@@ -102,7 +106,7 @@ func (a *Agent) runDAG(
 		Tasks: make(map[string]DAGTaskResult),
 	}
 
-	toolInfos := a.registry.Infos()
+	toolInfos := a.runToolInfos(state)
 
 	// 同一次 DAG Run 中所有子任务共享 Tool Gate。
 	state.toolGate = newToolGate(toolInfos)

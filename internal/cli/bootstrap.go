@@ -86,9 +86,11 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 		manager,
 		schemaRegistry,
 		runtime.AgentConfig{
-			SystemPrompt:    diagnosticPrompt,
-			MaxOutputTokens: config.MaxOutputTokens,
-			Temperature:     0,
+			SystemPrompt:       diagnosticPrompt,
+			MaxOutputTokens:    config.MaxOutputTokens,
+			MaxToolResultRunes: config.MaxToolResultRunes,
+			ArtifactRoot:       config.ArtifactRoot,
+			Temperature:        0,
 			Budget: runtime.RunBudget{
 				MaxModelCalls: config.MaxModelCalls,
 				MaxToolCalls:  config.MaxToolCalls,

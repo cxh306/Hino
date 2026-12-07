@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"hino/harness/artifact"
 )
 
 const (
@@ -32,8 +34,10 @@ type Config struct {
 	ConfigRoot string
 	LogRoot    string
 
-	ContextWindow   int
-	MaxOutputTokens int
+	ContextWindow      int
+	MaxOutputTokens    int
+	MaxToolResultRunes int
+	ArtifactRoot       string
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -141,6 +145,9 @@ func parseConfig(
 		"maximum run duration",
 	)
 
+	fs.IntVar(&config.MaxToolResultRunes, "max-tool-result-runes", 0, "maximum runes per tool result; 0 disables reduction")
+	fs.StringVar(&config.ArtifactRoot, "artifact-root", "", "directory for offloaded tool results; empty disables offloading")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -165,6 +172,12 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
+	if c.MaxToolResultRunes < 0 {
+		return errors.New("max tool result runes cannot be negative")
+	}
+	if c.ArtifactRoot != "" && (strings.TrimSpace(c.ArtifactRoot) == "" || c.MaxToolResultRunes < artifact.MinResultRunes) {
+		return fmt.Errorf("artifact offloading requires a nonblank root and --max-tool-result-runes >= %d", artifact.MinResultRunes)
+	}
 	if strings.TrimSpace(c.Provider) == "" {
 		return errors.New("provider is required")
 	}

@@ -23,14 +23,16 @@ type AgentConfig struct {
 	PhaseModels        map[ModelPhase]model.ChatModel
 	ModelExecution     ModelExecutionConfig
 	MaxToolResultRunes int
+	ArtifactRoot       string
 }
 
 type Agent struct {
-	modelRouter *PhaseModelRouter
-	registry    *tool.Registry
-	executor    *tool.Executor
-	contextMgr  *contextmgr.Manager
-	config      AgentConfig
+	modelRouter    *PhaseModelRouter
+	registry       *tool.Registry
+	executor       *tool.Executor
+	executorConfig tool.ExecutorConfig
+	contextMgr     *contextmgr.Manager
+	config         AgentConfig
 
 	schemaRegistry *structured.SchemaRegistry
 }
@@ -54,6 +56,11 @@ func NewAgent(
 		math.IsNaN(config.Temperature) ||
 		config.Temperature < 0 ||
 		config.Temperature > 2 {
+		return nil, ErrInvalidAgentConfig
+	}
+
+	if config.ArtifactRoot != "" &&
+		(strings.TrimSpace(config.ArtifactRoot) == "" || config.MaxToolResultRunes < contextmgr.MinOffloadRunes || schemaRegistry == nil) {
 		return nil, ErrInvalidAgentConfig
 	}
 
@@ -86,6 +93,7 @@ func NewAgent(
 		modelRouter:    modelRouter,
 		registry:       registry,
 		executor:       executor,
+		executorConfig: executorConfig,
 		contextMgr:     contextMgr,
 		config:         config,
 		schemaRegistry: schemaRegistry,
@@ -124,7 +132,7 @@ func (a *Agent) run(
 	answer, err := a.runUntilStop(
 		ctx,
 		state,
-		a.registry.Infos(),
+		a.runToolInfos(state),
 		PhaseReAct,
 	)
 
@@ -164,6 +172,10 @@ func (a *Agent) startRun(
 	}
 
 	if err := state.Start(); err != nil {
+		return nil, err
+	}
+
+	if err := a.initRunArtifacts(state); err != nil {
 		return nil, err
 	}
 
@@ -334,12 +346,13 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, err
 	}
 
+	// 先保留原始证据。外置失败时仍可返回已获得的结果。
 	step.ToolResults = results
-
-	reducedResults := contextmgr.ReduceToolResults(
-		results,
-		a.config.MaxToolResultRunes,
-	)
+	recorded, reducedResults, err := a.prepareToolResults(ctx, state, results)
+	step.ToolResults = recorded
+	if err != nil {
+		return schema.Message{}, false, err
+	}
 
 	// 12. 更新 History。
 	messages := make(
