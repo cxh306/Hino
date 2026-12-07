@@ -20,8 +20,9 @@ type AgentConfig struct {
 	Temperature     float64
 	Budget          RunBudget
 
-	PhaseModels    map[ModelPhase]model.ChatModel
-	ModelExecution ModelExecutionConfig
+	PhaseModels        map[ModelPhase]model.ChatModel
+	ModelExecution     ModelExecutionConfig
+	MaxToolResultRunes int
 }
 
 type Agent struct {
@@ -49,6 +50,7 @@ func NewAgent(
 	}
 
 	if config.MaxOutputTokens < 0 ||
+		config.MaxToolResultRunes < 0 ||
 		math.IsNaN(config.Temperature) ||
 		config.Temperature < 0 ||
 		config.Temperature > 2 {
@@ -334,6 +336,11 @@ func (a *Agent) executeTurn(
 
 	step.ToolResults = results
 
+	reducedResults := contextmgr.ReduceToolResults(
+		results,
+		a.config.MaxToolResultRunes,
+	)
+
 	// 12. 更新 History。
 	messages := make(
 		[]schema.Message,
@@ -345,7 +352,7 @@ func (a *Agent) executeTurn(
 
 	errorCount := 0
 
-	for _, result := range results {
+	for _, result := range reducedResults {
 		messages = append(
 			messages,
 			schema.ToolMessage(result),
