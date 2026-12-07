@@ -90,6 +90,7 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 			MaxOutputTokens:    config.MaxOutputTokens,
 			MaxToolResultRunes: config.MaxToolResultRunes,
 			ArtifactRoot:       config.ArtifactRoot,
+			Summarization:      config.Summarization,
 			Temperature:        0,
 			Budget: runtime.RunBudget{
 				MaxModelCalls: config.MaxModelCalls,

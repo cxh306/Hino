@@ -98,6 +98,7 @@ type RunState struct {
 	toolGate      toolGate
 	lastModelCall int
 	artifacts     *runArtifacts
+	hasSummary    bool
 }
 
 func newTaskRunState(

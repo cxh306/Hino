@@ -28,6 +28,7 @@ const (
 	PhaseSynthesis ModelPhase = "synthesis"
 	PhaseVerify    ModelPhase = "verify"
 	PhaseReplan    ModelPhase = "replan"
+	PhaseSummary   ModelPhase = "summary"
 )
 
 type AgentEvent struct {

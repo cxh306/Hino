@@ -24,6 +24,7 @@ type AgentConfig struct {
 	ModelExecution     ModelExecutionConfig
 	MaxToolResultRunes int
 	ArtifactRoot       string
+	Summarization      contextmgr.SummarizationConfig
 }
 
 type Agent struct {
@@ -62,6 +63,15 @@ func NewAgent(
 	if config.ArtifactRoot != "" &&
 		(strings.TrimSpace(config.ArtifactRoot) == "" || config.MaxToolResultRunes < contextmgr.MinOffloadRunes || schemaRegistry == nil) {
 		return nil, ErrInvalidAgentConfig
+	}
+
+	if err := config.Summarization.Validate(); err != nil {
+		return nil, err
+	}
+	if config.Summarization.Enabled {
+		if _, err := contextMgr.Measure(schema.GenerateRequest{MaxOutputTokens: config.Summarization.MaxOutputTokens}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := config.Budget.Validate(); err != nil {
@@ -207,6 +217,11 @@ func (a *Agent) runUntilStop(
 			state.result.History,
 			toolInfos,
 		)
+
+		if err := a.maybeSummarize(ctx, state, request); err != nil {
+			return "", err
+		}
+		request.History = state.result.History
 
 		message, done, err := a.executeTurn(
 			ctx,

@@ -76,7 +76,8 @@ func isValidModelPhase(phase ModelPhase) bool {
 		PhaseTask,
 		PhaseSynthesis,
 		PhaseVerify,
-		PhaseReplan:
+		PhaseReplan,
+		PhaseSummary:
 		return true
 
 	default:

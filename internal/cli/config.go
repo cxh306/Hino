@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hino/harness/artifact"
+	"hino/harness/contextmgr"
 )
 
 const (
@@ -38,6 +39,7 @@ type Config struct {
 	MaxOutputTokens    int
 	MaxToolResultRunes int
 	ArtifactRoot       string
+	Summarization      contextmgr.SummarizationConfig
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -148,6 +150,11 @@ func parseConfig(
 	fs.IntVar(&config.MaxToolResultRunes, "max-tool-result-runes", 0, "maximum runes per tool result; 0 disables reduction")
 	fs.StringVar(&config.ArtifactRoot, "artifact-root", "", "directory for offloaded tool results; empty disables offloading")
 
+	fs.BoolVar(&config.Summarization.Enabled, "summarize", false, "enable rolling context summarization")
+	fs.Float64Var(&config.Summarization.TriggerRatio, "summary-trigger-ratio", 0.75, "fraction of input budget that triggers summarization")
+	fs.IntVar(&config.Summarization.KeepRecent, "summary-keep-recent", 2, "recent complete execution units to retain")
+	fs.IntVar(&config.Summarization.MaxOutputTokens, "summary-max-output-tokens", 1024, "maximum summary output tokens")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -172,6 +179,9 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
+	if err := c.Summarization.Validate(); err != nil {
+		return err
+	}
 	if c.MaxToolResultRunes < 0 {
 		return errors.New("max tool result runes cannot be negative")
 	}
