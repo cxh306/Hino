@@ -239,3 +239,30 @@ Step Index 按稳定任务顺序汇总，不代表并发时间顺序；缺失的
 ### Trade-off
 
 DAG 暂不自动 Replan。NodeSucceeded 与 RunSucceeded 不等同于任务成功，后续需结合结构化结果和确定性 Evaluation 改进。
+
+
+## V0.4
+
+## ADR-25：分层管理工具结果和模型上下文
+
+Reduction 仅控制模型可见结果；Offloading 先保存完整结果再以引用替换 History / StepRecord；滚动摘要只压缩旧执行单元。各机制解决不同粒度的问题，默认关闭。模型摘要有成本和信息损失，不能等同于原始证据。
+
+## ADR-26：Run 级 Artifact 资源与只读 Memory 快照
+
+Artifact 属于一次 Run，DAG 子任务共享而不同 Run 隔离；Memory 属于显式目录，跨 Run 使用。通过复制 Registry 创建运行时工具，避免改写全局注册表。选择本地文件存储以减少基础设施依赖；暂不支持分布式一致性、索引或自动清理。
+
+## ADR-27：显式跨 Run 记忆
+
+仅持久化用户确认的内容，采用关键词检索、长度限制和预算检查；请求副本注入且不作为当前证据。暂不引入向量数据库或模型自主写入。
+
+## ADR-28：外部工具适配与渐进式 Skills
+
+MCP 动态 Schema 复用现有 Tool 接口；Skills 通过普通 `load_skill` ToolCall 进入模型上下文。不同能力扩展不要求修改 Agent Loop。当前协议及技能解析都是有界教学子集，不等同于完整标准实现。
+
+## ADR-29：宿主声明能力，用户授权行为
+
+用户选择 readonly / approval / auto，开发者声明 Capability，Executor 在执行前作确定性决策。SDK 名称白名单保持兼容；旧 CLI 名称白名单已移除。未知 MCP 能力不自动批准。同步审批绑定本次调用，缺少授权则拒绝。
+
+## ADR-30：Guardrails 是横切约束，不必独立成模块
+
+保留原有 JSON Schema、文件资源边界、权限、审批、预算和超时。Commit 53 独立 JSON 参数护栏不进入本版本，避免重复解析和职责分散。原始 JSON 检查等未来按真实需求增强现有解析层；未实现能力不计入发布亮点。

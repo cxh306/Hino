@@ -19,10 +19,10 @@ Tool 与 MCP 提供执行能力，却无法单独描述特定场景的操作方�
 
 ```bash
 go build -o bin/hino ./cmd/hino
-./bin/hino run --provider ollama --model qwen3:8b --skills-dir examples/skills --max-tool-result-runes 1024 "使用 service-diagnosis 技能排查服务启动失败"
+./bin/hino run --provider ollama --model qwen3:8b --skills-dir examples/skills --max-tool-result-runes 1024 "帮我排查服务启动失败的原因"
 ```
 
-模型可以根据元数据选择调用 `load_skill`，参数为 `{"name":"service-diagnosis"}`，再使用可用工具完成用户目标。
+用户无需知道 Skill 名称，也无需指定 Skill。模型可以根据元数据选择调用 `load_skill`，参数为 `{"name":"service-diagnosis"}`，再使用可用工具完成用户目标。
 
 ## 测试
 

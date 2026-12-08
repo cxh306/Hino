@@ -1,4 +1,4 @@
-# AetherAgent Architecture
+# Hino (AetherAgent) Architecture
 
 ## 1. 架构目标
 
@@ -74,7 +74,11 @@ Provider 负责创建模型实例，ChatModel 负责实际推理。
 - 结构化错误反馈
 - Context 取消
 
-### 4.3 Structured Output
+### 4.3 MCP
+
+`components/mcp` 负责本地 HTTP JSON-RPC 握手、发现及调用；`components/tool/mcp.go` 将外部动态 Schema 和结果适配成现有 Tool 接口。工具发现属于 Bootstrap，不需要修改 Agent Loop。只支持固定版本 2025-11-25 的无状态 HTTP JSON 子集；不信任远端自我声明的能力或并发属性。
+
+### 4.4 Structured Output
 
 负责结构化数据生成与校验。
 
@@ -327,17 +331,58 @@ Framework 不依赖 Agent Runtime。
 Harness 可以复用 Framework 能力，但不要求所有
 Agent 逻辑都必须转换为 Runnable 或 Chain。
 
-## 8. V0.4 演进方向
+## 8. V0.4 Advanced Harness
 
-V0.3 已建立 Graph Engine 与 DAG Agent 的实现链路。
-后续重点转向 Advanced Harness / Context Engineering：
+### 8.1 Context Engineering
 
-- Tool Result Reduction
-- Artifact Offloading
-- Context Summarization
-- Memory Management
-- MCP 与 Skills
-- 工具权限治理
+```text
+Tool Executor -> ToolResult
+    |-- disabled: original -> History / StepRecord
+    |-- reduction: bounded preview -> History; original -> StepRecord
+    `-- offloading: original -> local Artifact Store
+                     preview + ID -> History / StepRecord
+                           ^
+                           | read_artifact (paged, same Run)
 
-不提前扩展通用 Graph 调度能力；通过实际任务驱动后续设计。
-版本验收及已知限制见 [Evaluation](evaluation.md) 与 [Limitations](limitations.md)。
+Before each ReAct-loop model request:
+    optional rolling summary -> request-only memory -> Context Prepare -> LLM
+```
+
+Reduction 使用 Rune 级首尾截断；Offloading 先持久化再替换结果，失败不丢弃尚未外置的原始证据。Synthesis / Verification 使用受限证据而不是自动读取整个文件。`read_artifact` 通过 GenericTool 分页返回完整 JSON，按实际结果长度约束分页。
+
+摘要按输入 Token 预算比例触发，保护原始目标、最新用户目标和完整 Assistant / Tool 批次；成功且缩短上下文时才替换 History。原始 StepRecord 保留，已知 Artifact ID 随滚动摘要保留。摘要模型调用经现有执行边界计费，不递归调用摘要，也不调用工具。只在 ReAct 执行循环尝试摘要，其他独立阶段仍由原有 Context Manager 处理。
+
+### 8.2 Run scope / Memory
+
+每个启用 Offloading 的根 Run 创建独立 Store 和复制后的 Registry / Executor，DAG 子任务共享这组资源。`read_artifact` 只访问当前 Run；不同 Run 的存储目录独立。原全局 Registry 不被运行时改写。
+
+长期 Memory 由用户显式维护，本地目录隔离，按根目标关键词检索至多 3 条，在 Run 内使用只读快照。只在 ReAct、Planning、Task、Replan 的请求副本中注入；不写入 History 或 StepRecord，不直接注入 Summary、Synthesis、Verification。预算不足优先舍弃 Memory。它不是会话历史，也不代表实时证据。
+
+### 8.3 Skills
+
+`harness/skill` 启动时扫描可信本地目录，构建只读 Catalog。模型初始从 `load_skill` 工具描述看到元数据，正文在模型主动调用后进入工具结果。正文预读在本地内存中，并非磁盘懒加载。仅支持有限 frontmatter 子集，不执行脚本或附加资源。Skill 不授予新权限，模型也可能忽略它。
+
+### 8.4 Tool governance
+
+```text
+Registry -> Executor.Infos() -> model-visible allowed/ask tools
+LLM ToolCall -> Executor -> PermissionPolicy
+     Deny -> error ToolResult (no handler)
+     Ask  -> ApprovalFunc -> approve exact call or deny
+     Allow / approved -> timeout + Tool.Execute -> ToolResult
+```
+
+工具能力由开发者声明，未识别能力按 unknown 处理，MCP 默认为 unknown。CLI 默认 `approval`；`readonly` 拒绝非 Read 工具，`auto` 自动允许已分类 Write/Execute，未知能力仍审批。SDK 保留名称白名单用于兼容；工具暴露过滤不是安全边界，实际调用再次授权。Ask 工具保守串行；Run 级 Executor 继承策略。同步审批不支持跨进程恢复。
+
+Guardrails 是现有 JSON Schema、预算、权限、超时及工具自身资源检查等机制的统称。Commit 53 的独立参数护栏方案未纳入本版本；不把重复键、通用字节/深度限制或完整 OS 沙箱描述为已实现。
+
+### 8.5 组件与状态边界
+
+- Agent / RunState：控制执行生命周期、有效历史、步骤记录及共享预算。
+- Context Manager：处理模型输入预算、结果压缩和记忆注入；模型摘要执行由 Runtime 负责。
+- Tool Executor：授权、审批、批次控制与执行；具体资源校验由工具实现负责。
+- Framework：提供可复用编排原语，Chain、Parallel、Router 不要求被当前 Runtime 使用。
+
+## 9. V0.5 演进方向
+
+V0.5 将关注 Session、Checkpoint、运行时持久化、可观测性与 Evaluation。V0.4 没有新增持久化 Session 或完整 Coding Agent 工具集。完整验收仍待本地运行，详见 [Evaluation](evaluation.md) 与 [Limitations](limitations.md)。

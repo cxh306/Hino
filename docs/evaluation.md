@@ -312,3 +312,61 @@ go build ./...
 ## 7. Conclusion
 
 V0.3 已观察到 DAG 执行链路运行成功，但尚未确认真实任务的正常路径通过及完整回归。执行状态、模型验证与用户目标完成度必须分别评估。不依据单次失败运行声明性能提升。
+
+
+# V0.4 Evaluation
+
+## 1. Evaluation Goals
+
+验证上下文治理、跨 Run 记忆、外部能力扩展和工具授权，不用 Runtime 状态替代业务成功。以下为源码中已有测试及发布验收计划，不是新获得的通过记录。
+
+| Category | Representative test / check | Current release status |
+|---|---|---|
+| Reduction | TestReduceToolContentUnicode | Pending |
+| Offloading / paging / DAG isolation | TestAgentArtifactOffloading, TestArtifactRunIsolationAndDAGSharing | Pending |
+| Rolling summary / artifact references | TestAgentRollingSummary, TestSummaryPreservesArtifactReferencesAcrossRolls | Pending |
+| Cross-run memory / budget | TestMemoryReActAcrossRuns, TestMemoryBudgetAndPhase | Pending |
+| MCP | TestCLIMCPToolExecution | Pending |
+| Skill activation | TestCLISkillActivation | Pending |
+| Permission / approval | TestRunArtifactPermission, TestModeApprovalExecution, TestApprovalIsPerCall | Pending |
+| Original ReAct / Planned / DAG & streaming | Full project regression | Pending |
+| Actual TTY and real LLM | Local manual acceptance | Pending |
+
+本轮实际执行 `GOTOOLCHAIN=local go test -race ./...`，因 Go 1.23.2 低于项目要求的 Go 1.27.4 在启动阶段失败；没有完整 Go 测试结果。此前交付时的独立包测试不作为当前 release 的全量通过证据。
+
+## 2. Local Acceptance
+
+```bash
+go test -race ./harness/artifact/... ./harness/contextmgr/... ./harness/memory/... ./harness/skill/...
+go test -race ./components/mcp/... ./components/tool/...
+go test -race ./harness/runtime/... ./internal/cli/...
+go test -race ./...
+go vet ./...
+go build ./...
+```
+
+用同一模型、目标、文件、预算和权限模式比较默认与启用上下文治理的运行。记录 ToolCalls、ModelCalls、输入/输出 Token、耗时、历史及证据完整性。可分别开启特性定位影响；摘要需要可压缩历史且超过阈值，Artifact 需要结果超过 Rune 限制，短任务未触发不代表功能失败。
+
+验收重点：
+
+- 原始日志内容能通过同 Run 的 artifact ID 分页恢复；不同 Run 无法读取对方文件；保存失败不丢证据。
+- 摘要保持工具调用协议、原始目标、已知 Artifact 引用；模型调用计费；失败不替换有效 History。
+- Memory 跨 Run 可检索，预算不足跳过；历史经验不能作为当前端口状态证据。
+- 使用自然语言任务检验 Skill 自主选择，Mock 只验证加载链路；不要求每次真实模型都选择技能。
+- MCP 初始化、发现和工具调用正确；未批准未知 MCP 工具没有远端执行副作用。
+- ReadOnly 禁止未授权副作用；Approval 必须确认具体调用，拒绝及取消后 Handler 不执行。
+- 服务诊断必须取得配置、日志与实时端口证据；不要依据历史 bind 日志或模型 Verification 独自判断任务成功。
+
+## 3. Measurement Record (pending)
+
+| Metric | Baseline | Advanced Harness |
+|---|---|---|
+| Actual task success | Pending | Pending |
+| Model calls | Pending | Pending |
+| Tool calls | Pending | Pending |
+| Total input tokens | Pending | Pending |
+| Total output tokens | Pending | Pending |
+| Duration | Pending | Pending |
+| Required evidence complete | Pending | Pending |
+
+重复运行后记录样本数及实际统计；不预设 Token 降幅、成功率或加速比例。

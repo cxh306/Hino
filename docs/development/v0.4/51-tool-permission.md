@@ -13,7 +13,9 @@
 - `RunState` 的 Artifact Executor 继承原 ExecutorConfig；DAG 子任务共享不可变策略。`runToolInfos` 通过对应 Executor 获取可见工具，ToolGate 按可用工具判断并发性。
 - 被拒绝的请求仍消耗现有 ToolCall 预算，不允许无限重试。权限拒绝不应被模型解释为重新授权。
 
-## CLI
+## CLI（Commit 51 历史接口）
+
+> Commit 52 已将此 CLI 接口替换为 `--permission-mode readonly|approval|auto`，默认 approval；普通用户无需知道内部工具名称。下面仅保留历史设计记录，当前用法见 [52-human-in-the-loop.md](52-human-in-the-loop.md)。
 
 ```bash
 ./bin/hino run --model qwen3:8b --tool-policy allowlist \

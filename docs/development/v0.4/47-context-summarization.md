@@ -1,36 +1,13 @@
 # Commit 47 - Context Summarization
 
-## 问题背景
+## 问题背景与设计
 
-Reduction 和 Artifact Offloading 只能控制单条
-工具结果的大小，无法解决长任务历史消息持续增长的问题。
+单条工具结果受限仍不能防止多轮 History 累积。Rolling Summary 按估算输入 Token 预算比例触发，保留 System Prompt、原始目标、最近用户目标和完整 Assistant / Tool 执行单元；选择能完整放入摘要请求预算的旧前缀。新摘要替换旧摘要，不累计多份；摘要作为历史数据而非系统指令。
 
-## 核心设计
+Runtime 复用 `executeTurn`、PhaseSummary、模型预算、Usage、StepRecord 与事件，不启用工具或递归摘要。保留真实已知 Artifact ID；仅当有效摘要缩小请求估算 Token 数时替换 History，失败不覆盖旧历史。DAG 子任务独立摘要，共享全局调用预算。原始执行记录不随摘要删除。
 
-- 基于输入 Token 预算比例触发摘要。
-- 保留系统指令、用户目标和最近执行轮次。
-- 使用 LLM 压缩较早的完整执行单元。
-- 使用 Rolling Summary 替换旧摘要。
-- 保留相关 Artifact 引用及原始执行证据。
+CLI 默认关闭，`--summarize` 启用，`--summary-trigger-ratio` 默认 0.75，`--summary-keep-recent` 默认 2，`--summary-max-output-tokens` 默认 1024，可使用 `--phase-model summary=<model>`。
 
-## Runtime 治理
+## 测试与局限
 
-- 复用现有模型执行能力。
-- 摘要消耗全局模型调用预算。
-- 统计摘要产生的 TokenUsage。
-- 禁止摘要调用递归触发摘要。
-- DAG 子任务独立维护摘要。
-
-## 设计取舍
-
-- 使用文本摘要，不引入结构化摘要协议。
-- 不引入额外的组件编排框架。
-- 摘要成功后才替换旧历史。
-- 不破坏 Tool Calling 消息协议。
-
-## 已知局限
-
-摘要可能产生信息损失或事实偏差。
-频繁摘要会增加推理成本。
-滚动摘要可能逐渐丢失早期细节。
-暂不支持跨 Session 的长期记忆。
+验证触发阈值、完整 ToolCall 边界、滚动替换、预算、失败保留历史、Artifact 引用与 DAG 隔离。模型摘要有额外成本及信息损失，无法保证永不溢出；仅在执行循环尝试一次，其他阶段使用原有预算检查。不等同于跨 Run Memory 或 Session。完整回归状态见 V0.4 Evaluation。

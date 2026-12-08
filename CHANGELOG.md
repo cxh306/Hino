@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.4.0] — release candidate
+
+### Added
+
+- Bounded tool result previews, local run-scoped Artifact Store and `read_artifact` pagination.
+- Rolling history summaries preserving complete tool batches and known artifact references; summary calls use existing model budgets and lifecycle events.
+- Explicit local cross-run memory (put/search/delete), bounded retrieval and request-only injection.
+- Local stateless HTTP JSON-RPC MCP client and tool adapter; explicit discovery configuration.
+- Local skill catalog and `load_skill` progressive disclosure to the model.
+- Tool capability classification, permission modes and synchronous per-call human approval.
+
+### Changed
+
+- Synthesis and verification use bounded tool evidence; offloaded raw content remains on disk.
+- Executor filters exposed tools and enforces permission before execution; run-scoped executors inherit policies.
+- CLI defaults to `approval`; historical `--tool-policy` / `--allow-tools` are replaced by `--permission-mode`. SDK allowlists remain compatible.
+- No standalone Guardrails module in the V0.4 baseline; existing schema, resource, permission, timeout and budget constraints remain.
+
+### Verification / limitations
+
+- Full project regression, real model acceptance and actual terminal approval remain pending. No measured performance improvement claimed.
+- No session/checkpoint recovery, full MCP SDK, automatic memory extraction, skill script execution, or OS command sandbox.
+
+## [0.3.0]
+
+- Graph compilation and concurrent DAG scheduling, conditional routing and failure policy.
+- Structured DAG planning, task-local history, shared model/tool budgets, event sequencing, and CLI DAG/stream output.
+- A real DAG run was observed, but task completion failed despite Runtime and Verification success; see `docs/evaluation.md` for the recorded case and pending acceptance.
+
 ## [0.2.0]
 
 ### Added

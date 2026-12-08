@@ -1,138 +1,86 @@
-# AetherAgent
+# Hino (AetherAgent)
 
-A lightweight Agent Framework & Harness written in Go.
+A lightweight Agent Framework & Harness written in Go. V0.4.0 release candidate; see [release acceptance](docs/development/v0.4/54-v0.4-release.md) for verification status.
 
 ## Features
 
-### Model Abstraction
-
-- Unified ChatModel and StreamingChatModel interfaces
-- OpenAI and Ollama model adapters
-- Provider Registry and Model Factory
-- Phase-based Model Routing
-- Structured output and token usage tracking
-
-### Tool System
-
-- Strongly typed generic tools
-- Automatic JSON Schema generation
-- Schema compilation cache
-- Tool Registry and Executor
-- Concurrent tool execution
-- Structured error feedback
-
-### Agent Framework
-
-- Generic Runnable abstraction
-- Model, Tool and Agent adapters
-- Chain, Parallel and Router composition
-- Function-based middleware
-- Timing and timeout middleware
-- Lifecycle callbacks
-- Retry and Fallback
-
-### Agent Harness
-
-- ReAct execution loop
-- Plan-and-Execute
-- Verification and bounded replanning
-- Run and Step lifecycle management
-- Execution budget enforcement
-- Context window management
-- Streaming event system
-- Per-attempt model execution governance
+- Unified ChatModel / StreamingChatModel, OpenAI and Ollama adapters, provider factory, phase-based routing and structured output.
+- Generic tools, JSON Schema generation and caching, registry, executor, concurrency control and error feedback.
+- Runnable, Chain, Parallel, Router, middleware, callbacks, retry/fallback; these are reusable framework primitives, not mandatory paths for the Agent Runtime.
+- Graph compilation, DAG scheduling, conditional edges and failure policies; ReAct, Plan-and-Execute and DAG Agent with shared budgets and isolated task history.
+- Tool result reduction, local artifact offloading and paged reads, rolling context summarization, explicit cross-run memory.
+- Local stateless MCP HTTP tool discovery/invocation, local skill discovery and model-driven activation.
+- Capability-based tool permissions (`readonly`, `approval`, `auto`) and per-call human approval.
+- Execution budgets, context preparation, cancellation, model attempt governance and streaming lifecycle events.
 
 ## Architecture
 
 ```text
-Application
+Application / CLI
     |
     v
-Harness
+Harness: runtime, contextmgr, token, artifact, memory, skill
     |
-    v
-Framework
-    |
-    v
-Components
-    |
-    v
-Schema
+    +--> Framework: runnable, adapter, compose, graph, middleware, callback
+    +--> Components: model, tool, structured, mcp
+                  |
+                  v
+                Schema
 ```
 
-Framework provides reusable execution primitives.
-
-Harness governs execution state, budgets, lifecycle,
-context management and agent decision-making.
-
-## Project Structure
-
-```text
-.
-├── cmd/
-├── schema/
-├── components/
-│   ├── model/
-│   ├── structured/
-│   └── tool/
-├── framework/
-│   ├── runnable/
-│   ├── adapter/
-│   ├── compose/
-│   ├── middleware/
-│   └── callback/
-├── harness/
-│   ├── token/
-│   ├── contextmgr/
-│   └── runtime/
-├── internal/
-│   └── cli/
-├── testdata/
-└── docs/
-```
+The diagram is logical, not a mandatory call chain. See [Architecture](docs/architecture.md).
 
 ## Quick Start
 
-### ReAct
+Requires the Go toolchain declared in `go.mod`, a configured model provider, and `lsof` on supported local systems for live port diagnostics. With Ollama running and the selected model installed:
 
 ```bash
-./bin/hino run \
-  --provider ollama \
-  --model qwen3:8b \
-  --mode react \
-  --stream \
-  "检查8080端口是否被占用"
+go build -o bin/hino ./cmd/hino
+./bin/hino run --provider ollama --model qwen3:8b \
+  --mode react --permission-mode readonly \
+  --config-root ./testdata/configs --log-root ./testdata/logs \
+  "读取 server.json 和 server.log，检查当前端口监听状态"
 ```
 
-### Multi-model Planned Execution
+### Advanced Harness / DAG
 
 ```bash
-./bin/hino run \
-  --provider ollama \
-  --model qwen3:8b \
-  --phase-model planning=qwen3:14b \
-  --phase-model verify=qwen3:14b \
-  --phase-model replan=qwen3:14b \
-  --mode planned \
-  --stream \
-  --config-root ./testdata/configs \
-  --log-root ./testdata/logs \
-  --context-window 16384 \
-  --max-output-tokens 2048 \
-  --max-model-calls 30 \
-  --max-tool-calls 20 \
-  --timeout 10m \
-  "分析服务启动失败的原因"
+./bin/hino run --provider ollama --model qwen3:8b \
+  --mode dag --stream --permission-mode readonly \
+  --config-root ./testdata/configs --log-root ./testdata/logs \
+  --context-window 16384 --max-output-tokens 2048 \
+  --max-model-calls 30 --max-tool-calls 20 --timeout 10m \
+  --max-tool-result-runes 1024 --artifact-root .hino/artifacts \
+  --summarize --summary-trigger-ratio 0.75 --summary-keep-recent 2 \
+  --skills-dir examples/skills \
+  "读取 server.json 和 server.log，排查服务启动失败的原因"
 ```
 
-## Development
+Optional features are disabled by default: result reduction, artifact offloading, summarization, memory, MCP and skills. The CLI permission mode defaults to `approval`. Skills are selected by the model; the user need not name one. The example enables features but does not guarantee that the model triggers each one. A historical bind error is not proof of current port occupancy.
+
+### Cross-run memory
 
 ```bash
-go fmt ./...
-go vet ./...
+./bin/hino memory put --dir .hino/memory/demo --key server.json \
+  "配置端口不等于实时占用，应重新检查监听状态"
+./bin/hino memory search --dir .hino/memory/demo "读取 server.json"
+./bin/hino run --model qwen3:8b --memory-dir .hino/memory/demo \
+  --permission-mode readonly --config-root ./testdata/configs \
+  "读取 server.json 并检查端口"
+```
+
+Memory is explicit reference data, not session recovery or live evidence. Do not store credentials. MCP setup is administrator/developer configuration; see [MCP](docs/development/v0.4/49-mcp-protocol.md) and [approval](docs/development/v0.4/52-human-in-the-loop.md). The client supports only the documented local stateless HTTP JSON subset. Approval is not an OS sandbox.
+
+## Development and release verification
+
+```bash
 go test ./...
 go test -race ./...
+go vet ./...
+go build ./...
 ```
+
+See [Evaluation](docs/evaluation.md) for acceptance criteria and recorded limitations. Do not infer real task success from `RunSucceeded` or model verification alone.
 
 ## Documentation
 
@@ -140,12 +88,14 @@ go test -race ./...
 - [Design Decisions](docs/design-decisions.md)
 - [Evaluation](docs/evaluation.md)
 - [Limitations](docs/limitations.md)
+- [V0.4 development index](docs/development/v0.4/README.md)
+- [Resume notes](docs/resume.md)
 
 ## Roadmap
 
-- [x] V0.1 Agent Runtime
-- [x] V0.2 Composable Agent Framework
-- [ ] V0.3 Graph Engine
-- [ ] V0.4 Advanced Harness
+- [x] V0.1 Agent Runtime (implementation)
+- [x] V0.2 Composable Agent Framework (implementation)
+- [x] V0.3 Graph Engine (implementation)
+- [x] V0.4 Advanced Harness (implementation; release acceptance pending)
 - [ ] V0.5 Production Runtime
 - [ ] V1.0 Coding Agent
