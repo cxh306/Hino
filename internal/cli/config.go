@@ -30,10 +30,13 @@ type Config struct {
 	BaseURL  string
 	APIKey   string
 
-	Mode        string
-	Stream      bool
-	Prompt      string
-	SessionFile string
+	Mode            string
+	Stream          bool
+	Prompt          string
+	SessionFile     string
+	CheckpointFile  string
+	Resume          bool
+	PauseAfterTurns int
 
 	ConfigRoot string
 	LogRoot    string
@@ -79,6 +82,10 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 	fs.SetOutput(output)
 	if chat {
 		fs.StringVar(&config.SessionFile, "session-file", "", "save or resume dialogue in a local JSON file; empty keeps chat in memory")
+	} else {
+		fs.StringVar(&config.CheckpointFile, "checkpoint-file", "", "save standalone ReAct execution at complete turn boundaries")
+		fs.BoolVar(&config.Resume, "resume", false, "resume a saved checkpoint instead of accepting a new prompt")
+		fs.IntVar(&config.PauseAfterTurns, "pause-after-turns", 0, "pause after this many complete non-final turns in this invocation; zero runs to completion")
 	}
 
 	fs.StringVar(
@@ -265,7 +272,19 @@ func (c Config) validate(chat bool) error {
 		return errors.New("model is required")
 	}
 
-	if !chat && strings.TrimSpace(c.Prompt) == "" {
+	if c.PauseAfterTurns < 0 || (c.CheckpointFile != "" && strings.TrimSpace(c.CheckpointFile) == "") {
+		return errors.New("invalid checkpoint settings")
+	}
+	if c.CheckpointFile == "" && (c.Resume || c.PauseAfterTurns != 0) {
+		return errors.New("resume and pause require --checkpoint-file")
+	}
+	if c.CheckpointFile != "" && (chat || c.Mode != ModeReAct || c.Stream || c.ArtifactRoot != "") {
+		return errors.New("checkpoint supports standalone non-streaming react without artifact offloading")
+	}
+	if c.Resume && strings.TrimSpace(c.Prompt) != "" {
+		return errors.New("resume uses the original goal; do not provide a prompt")
+	}
+	if !chat && !c.Resume && strings.TrimSpace(c.Prompt) == "" {
 		return errors.New("prompt is required")
 	}
 

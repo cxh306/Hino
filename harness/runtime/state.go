@@ -16,6 +16,7 @@ type RunStatus string
 const (
 	RunCreated        RunStatus = "created"
 	RunRunning        RunStatus = "running"
+	RunPaused         RunStatus = "paused" // checkpointed invocation; logical Run is not terminal
 	RunSucceeded      RunStatus = "succeeded"
 	RunFailed         RunStatus = "failed"
 	RunCanceled       RunStatus = "canceled"

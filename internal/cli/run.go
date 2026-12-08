@@ -15,6 +15,7 @@ import (
 
 const usage = `Usage:
   hino run [options] <prompt>
+  hino run --checkpoint-file <path> --resume [options]
   hino run --help
   hino chat [options]
   hino memory put --dir <path> --key <keyword> <note>
@@ -79,6 +80,10 @@ func runWithApproval(ctx context.Context, args []string, stdout, stderr io.Write
 		"run_%d",
 		time.Now().UnixNano(),
 	)
+
+	if config.CheckpointFile != "" {
+		return runCheckpoint(ctx, agent, config, runID, stdout, stderr)
+	}
 
 	var result runtime.RunResult
 	var runErr error

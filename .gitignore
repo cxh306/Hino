@@ -45,3 +45,6 @@ coverage.html
 
 # Local persisted dialogue
 /.hino/sessions/
+
+# Local runtime checkpoints
+/.hino/checkpoints/

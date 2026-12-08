@@ -242,35 +242,34 @@ func (a *Agent) runUntilStop(
 	phase ModelPhase,
 ) (string, error) {
 	for {
-		request := a.newRequest(
-			state.result.History,
-			toolInfos,
-		)
-
-		if err := a.maybeSummarize(ctx, state, request); err != nil {
-			return "", err
-		}
-		request.History = state.result.History
-
-		message, done, err := a.executeTurn(
-			ctx,
-			state,
-			request,
-			true,
-			phase,
-		)
+		message, done, err := a.runIteration(ctx, state, toolInfos, phase)
 		if err != nil {
 			return "", err
 		}
-
 		if done {
-			if err := state.AppendMessages(message); err != nil {
-				return "", err
-			}
-
 			return message.Content, nil
 		}
 	}
+}
+
+// runIteration returns only after the full tool batch and StepRecord are recorded.
+// Both ordinary ReAct and checkpointed ReAct use this same boundary.
+func (a *Agent) runIteration(ctx context.Context, state *RunState, toolInfos []schema.ToolInfo, phase ModelPhase) (schema.Message, bool, error) {
+	request := a.newRequest(state.result.History, toolInfos)
+	if err := a.maybeSummarize(ctx, state, request); err != nil {
+		return schema.Message{}, false, err
+	}
+	request.History = state.result.History
+	message, done, err := a.executeTurn(ctx, state, request, true, phase)
+	if err != nil {
+		return schema.Message{}, false, err
+	}
+	if done {
+		if err := state.AppendMessages(message); err != nil {
+			return schema.Message{}, false, err
+		}
+	}
+	return message, done, nil
 }
 
 // executeTurn 是 Planner、ReAct、Synthesis 的统一执行入口。
