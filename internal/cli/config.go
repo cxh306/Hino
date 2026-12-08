@@ -64,9 +64,16 @@ func parseConfig(
 	args []string,
 	output io.Writer,
 ) (Config, error) {
-	var config Config
+	return parseConfigFor(args, output, false)
+}
 
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) {
+	var config Config
+	command := "run"
+	if chat {
+		command = "chat"
+	}
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 
 	fs.SetOutput(output)
 
@@ -189,14 +196,19 @@ func parseConfig(
 	config.Prompt = strings.Join(fs.Args(), " ")
 	config.PhaseModels = phaseModels
 
-	if err := config.Validate(); err != nil {
+	if chat && (config.Mode != ModeReAct || len(fs.Args()) != 0) {
+		return Config{}, errors.New("chat supports react mode and reads prompts from stdin")
+	}
+	if err := config.validate(chat); err != nil {
 		return Config{}, err
 	}
 
 	return config, nil
 }
 
-func (c Config) Validate() error {
+func (c Config) Validate() error { return c.validate(false) }
+
+func (c Config) validate(chat bool) error {
 	if _, err := tool.NewModePolicy(c.PermissionMode); err != nil {
 		return err
 	}
@@ -246,7 +258,7 @@ func (c Config) Validate() error {
 		return errors.New("model is required")
 	}
 
-	if strings.TrimSpace(c.Prompt) == "" {
+	if !chat && strings.TrimSpace(c.Prompt) == "" {
 		return errors.New("prompt is required")
 	}
 

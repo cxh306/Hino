@@ -23,6 +23,12 @@ func (a *Agent) RunStream(
 	<-chan AgentEvent,
 	<-chan StreamResult[RunResult],
 ) {
+	return streamReAct(ctx, runID, func(emitter *eventEmitter) (RunResult, error) {
+		return a.run(ctx, runID, goal, emitter)
+	})
+}
+
+func streamReAct(ctx context.Context, runID string, run func(*eventEmitter) (RunResult, error)) (<-chan AgentEvent, <-chan StreamResult[RunResult]) {
 	events := make(chan AgentEvent, eventBufferSize)
 	results := make(chan StreamResult[RunResult], 1)
 
@@ -32,12 +38,7 @@ func (a *Agent) RunStream(
 		defer close(events)
 		defer close(results)
 
-		result, err := a.run(
-			ctx,
-			runID,
-			goal,
-			emitter,
-		)
+		result, err := run(emitter)
 
 		results <- StreamResult[RunResult]{
 			Result: result,

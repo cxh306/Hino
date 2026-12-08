@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	"hino/components/tool"
@@ -15,6 +16,7 @@ import (
 const usage = `Usage:
   hino run [options] <prompt>
   hino run --help
+  hino chat [options]
   hino memory put --dir <path> --key <keyword> <note>
   hino memory search --dir <path> <query>
   hino memory delete --dir <path> --key <keyword>
@@ -41,6 +43,9 @@ func runWithApproval(ctx context.Context, args []string, stdout, stderr io.Write
 
 	case "memory":
 		return runMemory(ctx, args[1:], stdout, stderr)
+
+	case "chat":
+		return runChat(ctx, args[1:], os.Stdin, stdout, stderr, approve)
 
 	case "run":
 		// 继续执行。

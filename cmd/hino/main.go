@@ -17,6 +17,11 @@ func main() {
 		syscall.SIGTERM,
 	)
 	defer cancel()
+	// A process signal must also unblock chat while it is waiting for stdin.
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		stop := context.AfterFunc(ctx, func() { _ = os.Stdin.Close() })
+		defer stop()
+	}
 
 	err := cli.Run(
 		ctx,

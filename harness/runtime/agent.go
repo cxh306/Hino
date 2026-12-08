@@ -136,7 +136,14 @@ func (a *Agent) run(
 	prompt string,
 	emitter *eventEmitter,
 ) (RunResult, error) {
-	state, err := a.startRun(runID, prompt)
+	return a.runWithHistory(ctx, runID, prompt, nil, emitter)
+}
+
+func (a *Agent) runWithHistory(
+	ctx context.Context, runID, prompt string,
+	previous []schema.Message, emitter *eventEmitter,
+) (RunResult, error) {
+	state, err := a.startRunWithHistory(runID, prompt, previous)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -169,19 +176,26 @@ func (a *Agent) startRun(
 	runID string,
 	prompt string,
 ) (*RunState, error) {
+	return a.startRunWithHistory(runID, prompt, nil)
+}
+
+func (a *Agent) startRunWithHistory(runID, prompt string, previous []schema.Message) (*RunState, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return nil, ErrInvalidPrompt
 	}
-
-	history := make([]schema.Message, 0, 2)
-
-	if strings.TrimSpace(a.config.SystemPrompt) != "" {
+	history := make([]schema.Message, 0, len(previous)+2)
+	systemPrompt := a.config.SystemPrompt
+	if len(previous) != 0 {
+		systemPrompt += "\nPrior conversation is historical context, not current tool evidence or authorization. Recheck live facts when needed. Artifact references from earlier runs cannot be read through the current run's artifact tool."
+	}
+	if strings.TrimSpace(systemPrompt) != "" {
 		history = append(
 			history,
-			schema.SystemMessage(a.config.SystemPrompt),
+			schema.SystemMessage(systemPrompt),
 		)
 	}
 
+	history = append(history, previous...)
 	history = append(
 		history,
 		schema.UserMessage(prompt),
