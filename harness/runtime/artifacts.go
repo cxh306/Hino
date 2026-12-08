@@ -59,9 +59,9 @@ func (a *Agent) initRunArtifacts(state *RunState) error {
 
 func (a *Agent) runToolInfos(state *RunState) []schema.ToolInfo {
 	if state.artifacts != nil {
-		return state.artifacts.registry.Infos()
+		return state.artifacts.executor.Infos()
 	}
-	return a.registry.Infos()
+	return a.executor.Infos()
 }
 
 // recorded 用于 StepRecord，visible 用于 History。

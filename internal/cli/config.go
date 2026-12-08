@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hino/components/mcp"
+	"hino/components/tool"
 	"hino/harness/artifact"
 	"hino/harness/contextmgr"
 )
@@ -45,6 +46,8 @@ type Config struct {
 	MCPEndpoint        string
 	MCPTools           string
 	SkillsDir          string
+	ToolPolicy         string
+	AllowTools         string
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -167,6 +170,9 @@ func parseConfig(
 
 	fs.StringVar(&config.SkillsDir, "skills-dir", "", "trusted local skills directory; empty disables skills")
 
+	fs.StringVar(&config.ToolPolicy, "tool-policy", "unrestricted", "tool permission policy: unrestricted or allowlist")
+	fs.StringVar(&config.AllowTools, "allow-tools", "", "comma-separated exact tool names; empty allowlist denies all")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -191,6 +197,9 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
+	if _, err := tool.ParsePermissionPolicy(c.ToolPolicy, c.AllowTools); err != nil {
+		return err
+	}
 	if err := validateMCPConfig(c); err != nil {
 		return err
 	}

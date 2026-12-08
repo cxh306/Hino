@@ -16,6 +16,7 @@ type ExecutorConfig struct {
 	MaxConcurrent int
 	MaxBatchSize  int
 	ToolTimeout   time.Duration
+	Permission    *PermissionPolicy
 }
 
 type Executor struct {
@@ -67,6 +68,18 @@ func NewExecutor(
 	}, nil
 }
 
+// Infos 仅向模型暴露当前策略允许的工具；真正的权限边界在 executeOne。
+func (e *Executor) Infos() []schema.ToolInfo {
+	infos := e.registry.Infos()
+	allowed := make([]schema.ToolInfo, 0, len(infos))
+	for _, info := range infos {
+		if e.config.Permission.Allows(info.Name) {
+			allowed = append(allowed, info)
+		}
+	}
+	return allowed
+}
+
 // Execute 执行一批 ToolCall，并按照原始调用顺序返回结果。
 func (e *Executor) Execute(
 	ctx context.Context,
@@ -92,6 +105,11 @@ func (e *Executor) Execute(
 	// 将 ToolCall 和 Tool 实例绑定。
 	for i, call := range calls {
 		tasks[i].call = call
+
+		// 被拒绝的调用不绑定工具，也不影响其他工具的并发性。
+		if !e.config.Permission.Allows(call.Name) {
+			continue
+		}
 
 		t, ok := e.registry.Get(call.Name)
 		if !ok {
@@ -187,6 +205,13 @@ func (e *Executor) executeOne(
 	if err := ctx.Err(); err != nil {
 		result.IsError = true
 		result.Content = buildToolErrorContent(err)
+		return result
+	}
+
+	// 即使模型伪造了未暴露的工具名称，也必须拒绝。
+	if !e.config.Permission.Allows(task.call.Name) {
+		result.IsError = true
+		result.Content = ErrPermissionDenied.Error()
 		return result
 	}
 

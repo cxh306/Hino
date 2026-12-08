@@ -34,6 +34,10 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 }
 
 func buildAgent(ctx context.Context, config Config) (*runtime.Agent, error) {
+	permission, err := tool.ParsePermissionPolicy(config.ToolPolicy, config.AllowTools)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateMCPConfig(config); err != nil {
 		return nil, err
 	}
@@ -135,6 +139,7 @@ func buildAgent(ctx context.Context, config Config) (*runtime.Agent, error) {
 		registry,
 		tool.ExecutorConfig{
 			MaxConcurrent: 4,
+			Permission:    permission,
 		},
 		manager,
 		schemaRegistry,

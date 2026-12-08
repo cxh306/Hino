@@ -4,17 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
 
 	"hino/components/structured"
 	"hino/schema"
-)
-
-var toolNamePattern = regexp.MustCompile(
-	`^[a-zA-Z0-9_-]{1,64}$`,
 )
 
 type Handler[I, O any] func(
