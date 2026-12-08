@@ -38,8 +38,9 @@ type Config struct {
 	Resume          bool
 	PauseAfterTurns int
 
-	ConfigRoot string
-	LogRoot    string
+	ConfigRoot    string
+	LogRoot       string
+	WorkspaceRoot string
 
 	ContextWindow      int
 	MaxOutputTokens    int
@@ -137,6 +138,8 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 		"allowed log directory",
 	)
 
+	fs.StringVar(&config.WorkspaceRoot, "workspace", "", "enable source-reading mode in this directory; replaces diagnostic tools")
+
 	fs.IntVar(
 		&config.ContextWindow,
 		"context-window",
@@ -223,6 +226,18 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 func (c Config) Validate() error { return c.validate(false) }
 
 func (c Config) validate(chat bool) error {
+	if c.WorkspaceRoot != "" {
+		if strings.TrimSpace(c.WorkspaceRoot) == "" {
+			return errors.New("workspace cannot be blank")
+		}
+		if c.MCPEndpoint != "" || c.MCPTools != "" {
+			return errors.New("workspace mode does not yet support MCP tools")
+		}
+		if c.CheckpointFile != "" || c.SessionFile != "" {
+			return errors.New("workspace mode does not yet support checkpoint or persistent session files")
+		}
+	}
+
 	if _, err := tool.NewModePolicy(c.PermissionMode); err != nil {
 		return err
 	}
