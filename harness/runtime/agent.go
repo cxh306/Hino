@@ -446,6 +446,14 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, err
 	}
 
+	// A failed mutation is not an ordinary repairable tool error. Stop
+	// before the next model decision can replay an uncertain operation.
+	for _, result := range results {
+		if result.OutcomeUnknown {
+			return schema.Message{}, false, ErrToolOutcomeUnknown
+		}
+	}
+
 	return schema.Message{}, false, nil
 }
 

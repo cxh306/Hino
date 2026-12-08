@@ -120,6 +120,7 @@ func newPortRegistry(
 		structured.NewSchemaRegistry(),
 		tool.Config{
 			Name:         "query_port",
+			Capability:   schema.CapabilityRead,
 			Description:  "Check port status",
 			ParallelSafe: true,
 		},

@@ -69,7 +69,7 @@ func validateCheckpoint(doc checkpointDocument, budget RunBudget, system string)
 		}
 		toolCount += len(step.ToolResults)
 		for _, tr := range step.ToolResults {
-			if tr.ArtifactID != "" {
+			if tr.ArtifactID != "" || tr.OutcomeUnknown {
 				return ErrInvalidCheckpoint
 			}
 		}

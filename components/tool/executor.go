@@ -30,6 +30,7 @@ type executionTask struct {
 	tool         Tool
 	parallelSafe bool
 	decision     Decision
+	mayMutate    bool
 }
 
 func NewExecutor(
@@ -129,6 +130,8 @@ func (e *Executor) Execute(
 			continue
 		}
 		tasks[i].tool = t
+		// Unclassified (including remote MCP) tools are not assumed read-only.
+		tasks[i].mayMutate = info.Capability != schema.CapabilityRead
 		tasks[i].parallelSafe = info.ParallelSafe && decision != Ask
 		if !tasks[i].parallelSafe {
 			allParallelSafe = false
@@ -202,11 +205,14 @@ func (e *Executor) executeOne(
 		Name:   task.call.Name,
 	}
 
+	started := false
+
 	// 隔离工具执行期间发生的 Panic。
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result.IsError = true
 			result.Content = ErrToolPanic.Error()
+			result.OutcomeUnknown = started && task.mayMutate
 		}
 	}()
 
@@ -256,6 +262,7 @@ func (e *Executor) executeOne(
 	)
 	defer cancel()
 
+	started = true
 	output, err := task.tool.Execute(
 		toolCtx,
 		task.call.Arguments,
@@ -264,12 +271,19 @@ func (e *Executor) executeOne(
 	// 即使 Handler 返回成功，也要检查是否已经超时。
 	if ctxErr := toolCtx.Err(); ctxErr != nil {
 		result.IsError = true
+		result.OutcomeUnknown = task.mayMutate
 		result.Content = buildToolErrorContent(ctxErr)
 		return result
 	}
 
 	if err != nil {
 		result.IsError = true
+		// ErrInvalidArguments is a pre-execution contract for Tool.Execute.
+		// GenericTool wraps handler failures as ErrToolExecution even if
+		// the handler itself returns an argument error.
+		invalidBeforeExecution := errors.Is(err, ErrInvalidArguments) &&
+			!errors.Is(err, ErrToolExecution) && !errors.Is(err, ErrOutputEncode)
+		result.OutcomeUnknown = task.mayMutate && !invalidBeforeExecution
 		result.Content = buildToolErrorContent(err)
 		return result
 	}

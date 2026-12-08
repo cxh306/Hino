@@ -33,6 +33,9 @@ type ToolResult struct {
 	Content string
 	IsError bool
 
+	// OutcomeUnknown means a potentially mutating tool was invoked but its effect is unconfirmed.
+	OutcomeUnknown bool `json:",omitempty"`
+
 	ArtifactID    string `json:",omitempty"`
 	OriginalRunes int    `json:",omitempty"`
 }

@@ -55,6 +55,8 @@ var (
 		"model refused the request",
 	)
 
+	ErrToolOutcomeUnknown = errors.New("tool outcome unknown; inspect external state before retrying")
+
 	ErrInvalidToolResults = errors.New(
 		"invalid tool results",
 	)

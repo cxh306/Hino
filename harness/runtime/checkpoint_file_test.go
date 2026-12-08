@@ -128,6 +128,7 @@ func TestCheckpointValidation(t *testing.T) {
 		func(d *checkpointDocument) { d.Result.History[0].Content = "changed system" },
 		func(d *checkpointDocument) { d.Result.History[1].Content = "changed goal" },
 		func(d *checkpointDocument) { d.Result.Steps[0].ToolResults[0].CallID = "wrong" },
+		func(d *checkpointDocument) { d.Result.Steps[0].ToolResults[0].OutcomeUnknown = true },
 		func(d *checkpointDocument) { d.Result.Status = RunSucceeded },
 		func(d *checkpointDocument) { d.HasSummary = true },
 		func(d *checkpointDocument) { d.Phase = checkpointCompleted },
