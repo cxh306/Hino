@@ -17,6 +17,7 @@ type ExecutorConfig struct {
 	MaxBatchSize  int
 	ToolTimeout   time.Duration
 	Permission    *PermissionPolicy
+	Approve       ApprovalFunc
 }
 
 type Executor struct {
@@ -28,6 +29,7 @@ type executionTask struct {
 	call         schema.ToolCall
 	tool         Tool
 	parallelSafe bool
+	decision     Decision
 }
 
 func NewExecutor(
@@ -73,9 +75,15 @@ func (e *Executor) Infos() []schema.ToolInfo {
 	infos := e.registry.Infos()
 	allowed := make([]schema.ToolInfo, 0, len(infos))
 	for _, info := range infos {
-		if e.config.Permission.Allows(info.Name) {
-			allowed = append(allowed, info)
+		decision := e.config.Permission.Decide(info)
+		if decision == Deny {
+			continue
 		}
+		// Interactive requests must not run in parallel within this Run.
+		if decision == Ask {
+			info.ParallelSafe = false
+		}
+		allowed = append(allowed, info)
 	}
 	return allowed
 }
@@ -106,23 +114,23 @@ func (e *Executor) Execute(
 	for i, call := range calls {
 		tasks[i].call = call
 
-		// 被拒绝的调用不绑定工具，也不影响其他工具的并发性。
-		if !e.config.Permission.Allows(call.Name) {
-			continue
-		}
-
 		t, ok := e.registry.Get(call.Name)
 		if !ok {
-			// 未找到的工具将在 executeOne 中返回错误结果。
+			tasks[i].decision = e.config.Permission.Decide(schema.ToolInfo{Name: call.Name})
 			continue
 		}
-
 		info := t.Info()
-
+		// Registry lookup, not model input, supplies the capability. Bind the
+		// decision to the same instance which will actually be executed.
+		info.Name = call.Name
+		decision := e.config.Permission.Decide(info)
+		tasks[i].decision = decision
+		if decision == Deny {
+			continue
+		}
 		tasks[i].tool = t
-		tasks[i].parallelSafe = info.ParallelSafe
-
-		if !info.ParallelSafe {
+		tasks[i].parallelSafe = info.ParallelSafe && decision != Ask
+		if !tasks[i].parallelSafe {
 			allParallelSafe = false
 		}
 	}
@@ -209,7 +217,7 @@ func (e *Executor) executeOne(
 	}
 
 	// 即使模型伪造了未暴露的工具名称，也必须拒绝。
-	if !e.config.Permission.Allows(task.call.Name) {
+	if task.decision == Deny {
 		result.IsError = true
 		result.Content = ErrPermissionDenied.Error()
 		return result
@@ -218,6 +226,26 @@ func (e *Executor) executeOne(
 	if task.tool == nil {
 		result.IsError = true
 		result.Content = ErrToolNotFound.Error()
+		return result
+	}
+
+	// Approval is inside the run context but outside the tool execution timeout.
+	if task.decision == Ask {
+		if e.config.Approve == nil {
+			result.IsError = true
+			result.Content = ErrPermissionDenied.Error()
+			return result
+		}
+		approved, err := e.config.Approve(ctx, task.tool.Info().Clone(), task.call)
+		if ctx.Err() != nil || err != nil || !approved {
+			result.IsError = true
+			result.Content = ErrPermissionDenied.Error()
+			return result
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		result.IsError = true
+		result.Content = buildToolErrorContent(err)
 		return result
 	}
 

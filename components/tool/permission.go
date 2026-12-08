@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"hino/schema"
 )
 
 var toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -13,6 +15,7 @@ var toolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 // A non-nil zero value (or empty allowlist) denies every tool.
 type PermissionPolicy struct {
 	allowed map[string]struct{}
+	mode    PermissionMode
 }
 
 func NewAllowlist(names []string) (*PermissionPolicy, error) {
@@ -29,12 +32,66 @@ func NewAllowlist(names []string) (*PermissionPolicy, error) {
 	return &PermissionPolicy{allowed: allowed}, nil
 }
 
+// Allows is retained for the SDK name allowlist. Mode policies require Decide.
 func (p *PermissionPolicy) Allows(name string) bool {
 	if p == nil {
 		return true
 	}
 	_, ok := p.allowed[name]
 	return ok
+}
+
+// PermissionMode is product-level authorization, independent of tool names.
+type PermissionMode string
+
+const (
+	ModeReadOnly PermissionMode = "readonly"
+	ModeApproval PermissionMode = "approval"
+	ModeAuto     PermissionMode = "auto"
+)
+
+type Decision uint8
+
+const (
+	Deny Decision = iota
+	Allow
+	Ask
+)
+
+func NewModePolicy(mode PermissionMode) (*PermissionPolicy, error) {
+	switch mode {
+	case ModeReadOnly, ModeApproval, ModeAuto:
+		return &PermissionPolicy{mode: mode}, nil
+	default:
+		return nil, fmt.Errorf("%w: unknown permission mode %q", ErrInvalidConfig, mode)
+	}
+}
+
+// Decide uses trusted registration metadata. Unclassified tools require approval
+// even in auto mode. A nil policy remains unrestricted for SDK compatibility.
+func (p *PermissionPolicy) Decide(info schema.ToolInfo) Decision {
+	if p == nil || p.mode == "" {
+		if p.Allows(info.Name) {
+			return Allow
+		}
+		return Deny
+	}
+	if info.Capability == schema.CapabilityRead {
+		return Allow
+	}
+	switch p.mode {
+	case ModeReadOnly:
+		return Deny
+	case ModeApproval:
+		return Ask
+	case ModeAuto:
+		if info.Capability == schema.CapabilityWrite || info.Capability == schema.CapabilityExecute {
+			return Allow
+		}
+		return Ask
+	default:
+		return Deny
+	}
 }
 
 // ParsePermissionPolicy parses trusted application configuration, never model input.

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"hino/components/mcp"
+	"hino/schema"
 )
 
 func TestMCPConfig(t *testing.T) {
@@ -124,7 +125,13 @@ func TestCLIMCPToolExecution(t *testing.T) {
 	}))
 	defer model.Close()
 	var stdout, stderr bytes.Buffer
-	err := Run(context.Background(), testCLIArgs(t, model.URL, "--mode", "react", "--mcp-endpoint", remote.URL+"/mcp", "--mcp-tools", "lookup_hint", "Get service hint"), &stdout, &stderr)
+	err := runWithApproval(context.Background(), testCLIArgs(t, model.URL, "--mode", "react", "--mcp-endpoint", remote.URL+"/mcp", "--mcp-tools", "lookup_hint", "Get service hint"), &stdout, &stderr, func(_ context.Context, info schema.ToolInfo, call schema.ToolCall) (bool, error) {
+		if info.Capability != "" || call.Name != "mcp_lookup_hint" || call.Arguments != `{"service":"server"}` {
+			t.Error("unexpected approval", info, call)
+			return false, nil
+		}
+		return true, nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"hino/components/structured"
 	"hino/components/tool"
 	"hino/harness/skill"
+	"hino/schema"
 )
 
 const LoadSkillName = "load_skill"
@@ -49,6 +50,7 @@ func NewLoadSkillTool(ctx context.Context, registry *structured.SchemaRegistry, 
 		Name:         LoadSkillName,
 		Description:  "Load one explicitly installed skill's procedural instructions by exact name when relevant. Skills are guidance, not evidence or new permissions. Available skill metadata: " + string(raw),
 		ParallelSafe: true,
+		Capability:   schema.CapabilityRead,
 	}, func(ctx context.Context, input LoadSkillInput) (skill.Document, error) {
 		doc, err := catalog.Load(ctx, input.Name)
 		if errors.Is(err, skill.ErrUnknownSkill) {

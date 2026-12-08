@@ -4,11 +4,21 @@ import (
 	"encoding/json"
 )
 
+// ToolCapability is declared by trusted tool authors, never inferred from model input.
+type ToolCapability string
+
+const (
+	CapabilityRead    ToolCapability = "read"
+	CapabilityWrite   ToolCapability = "write"
+	CapabilityExecute ToolCapability = "execute"
+)
+
 type ToolInfo struct {
 	Name         string
 	Description  string
 	Parameters   json.RawMessage
-	ParallelSafe bool `json:"-"`
+	ParallelSafe bool           `json:"-"`
+	Capability   ToolCapability `json:"-"`
 }
 
 type ToolCall struct {

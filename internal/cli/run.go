@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"hino/components/tool"
 	"hino/harness/runtime"
 )
 
@@ -25,6 +26,10 @@ func Run(
 	stdout io.Writer,
 	stderr io.Writer,
 ) error {
+	return runWithApproval(ctx, args, stdout, stderr, newTerminalApprover())
+}
+
+func runWithApproval(ctx context.Context, args []string, stdout, stderr io.Writer, approve tool.ApprovalFunc) error {
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -60,7 +65,7 @@ func Run(
 	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
 
-	agent, err := buildAgent(ctx, config)
+	agent, err := buildAgent(ctx, config, approve)
 	if err != nil {
 		return err
 	}

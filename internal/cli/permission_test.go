@@ -9,18 +9,20 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"hino/components/tool"
 )
 
 func TestPermissionCLIConfig(t *testing.T) {
 	for _, args := range [][]string{
-		{"--tool-policy", "bogus"}, {"--allow-tools", "read_log"}, {"--tool-policy", "allowlist", "--allow-tools", "*"},
+		{"--permission-mode", "bogus"}, {"--allow-tools", "read_log"}, {"--tool-policy", "allowlist"},
 	} {
 		if _, err := ParseConfig(append(append([]string{"--model", "demo"}, args...), "goal")); err == nil {
 			t.Fatal("accepted", args)
 		}
 	}
-	c, err := ParseConfig([]string{"--model", "demo", "--tool-policy", "allowlist", "--allow-tools", "read_log", "goal"})
-	if err != nil || c.ToolPolicy != "allowlist" || c.AllowTools != "read_log" {
+	c, err := ParseConfig([]string{"--model", "demo", "--permission-mode", "readonly", "goal"})
+	if err != nil || c.PermissionMode != tool.ModeReadOnly {
 		t.Fatal(c, err)
 	}
 }
@@ -46,12 +48,12 @@ func TestCLIPermissionDenied(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		if len(req.Tools) != 1 || req.Tools[0].Function.Name != "read_log" {
+		if len(req.Tools) != 3 {
 			t.Error("wrong advertised tools", req.Tools)
 		}
 		switch calls.Add(1) {
 		case 1:
-			writeCompletion(w, "", "tool_calls", []map[string]any{{"id": "forged", "type": "function", "function": map[string]string{"name": "read_config", "arguments": `{}`}}})
+			writeCompletion(w, "", "tool_calls", []map[string]any{{"id": "forged", "type": "function", "function": map[string]string{"name": "edit_file", "arguments": `{}`}}})
 		case 2:
 			found := false
 			for _, m := range req.Messages {
@@ -70,7 +72,7 @@ func TestCLIPermissionDenied(t *testing.T) {
 	}))
 	defer srv.Close()
 	var stdout, stderr bytes.Buffer
-	err := Run(context.Background(), testCLIArgs(t, srv.URL, "--mode", "react", "--tool-policy", "allowlist", "--allow-tools", "read_log", "diagnose"), &stdout, &stderr)
+	err := Run(context.Background(), testCLIArgs(t, srv.URL, "--mode", "react", "--permission-mode", "readonly", "diagnose"), &stdout, &stderr)
 	if err != nil || calls.Load() != 2 || stdout.String() != "Permission prevented the check\n" {
 		t.Fatal(err, calls.Load(), stdout.String(), stderr.String())
 	}

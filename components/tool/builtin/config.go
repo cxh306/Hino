@@ -5,6 +5,7 @@ import (
 
 	"hino/components/structured"
 	"hino/components/tool"
+	"hino/schema"
 )
 
 type ReadConfigInput struct {
@@ -51,6 +52,7 @@ func NewReadConfigTool(
 			Name:         "read_config",
 			Description:  "Read a permitted configuration file using a relative path",
 			ParallelSafe: true,
+			Capability:   schema.CapabilityRead,
 		},
 		handler,
 	)

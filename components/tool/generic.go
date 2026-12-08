@@ -21,6 +21,7 @@ type Config struct {
 	Name         string
 	Description  string
 	ParallelSafe bool
+	Capability   schema.ToolCapability
 }
 
 type GenericTool[I, O any] struct {
@@ -103,6 +104,7 @@ func NewGenericTool[I, O any](
 			Description:  config.Description,
 			Parameters:   raw,
 			ParallelSafe: config.ParallelSafe,
+			Capability:   config.Capability,
 		},
 		compiled: compiled,
 		handler:  handler,

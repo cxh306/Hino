@@ -30,11 +30,15 @@ Investigate service issues with the available read-only tools. Answer in the ori
 func BuildAgent(config Config) (*runtime.Agent, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return buildAgent(ctx, config)
+	return buildAgent(ctx, config, nil)
 }
 
-func buildAgent(ctx context.Context, config Config) (*runtime.Agent, error) {
-	permission, err := tool.ParsePermissionPolicy(config.ToolPolicy, config.AllowTools)
+func buildAgent(ctx context.Context, config Config, approve tool.ApprovalFunc) (*runtime.Agent, error) {
+	mode := config.PermissionMode
+	if mode == "" {
+		mode = tool.ModeApproval
+	}
+	permission, err := tool.NewModePolicy(mode)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +144,7 @@ func buildAgent(ctx context.Context, config Config) (*runtime.Agent, error) {
 		tool.ExecutorConfig{
 			MaxConcurrent: 4,
 			Permission:    permission,
+			Approve:       approve,
 		},
 		manager,
 		schemaRegistry,

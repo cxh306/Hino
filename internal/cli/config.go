@@ -46,8 +46,7 @@ type Config struct {
 	MCPEndpoint        string
 	MCPTools           string
 	SkillsDir          string
-	ToolPolicy         string
-	AllowTools         string
+	PermissionMode     tool.PermissionMode
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -170,8 +169,8 @@ func parseConfig(
 
 	fs.StringVar(&config.SkillsDir, "skills-dir", "", "trusted local skills directory; empty disables skills")
 
-	fs.StringVar(&config.ToolPolicy, "tool-policy", "unrestricted", "tool permission policy: unrestricted or allowlist")
-	fs.StringVar(&config.AllowTools, "allow-tools", "", "comma-separated exact tool names; empty allowlist denies all")
+	var permissionMode string
+	fs.StringVar(&permissionMode, "permission-mode", string(tool.ModeApproval), "tool authorization: readonly, approval or auto")
 
 	var phaseModels PhaseModelFlags
 
@@ -185,6 +184,7 @@ func parseConfig(
 		return Config{}, err
 	}
 
+	config.PermissionMode = tool.PermissionMode(permissionMode)
 	config.APIKey = os.Getenv("OPENAI_API_KEY")
 	config.Prompt = strings.Join(fs.Args(), " ")
 	config.PhaseModels = phaseModels
@@ -197,7 +197,7 @@ func parseConfig(
 }
 
 func (c Config) Validate() error {
-	if _, err := tool.ParsePermissionPolicy(c.ToolPolicy, c.AllowTools); err != nil {
+	if _, err := tool.NewModePolicy(c.PermissionMode); err != nil {
 		return err
 	}
 	if err := validateMCPConfig(c); err != nil {

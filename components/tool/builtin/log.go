@@ -6,6 +6,7 @@ import (
 
 	"hino/components/structured"
 	"hino/components/tool"
+	"hino/schema"
 )
 
 type ReadLogInput struct {
@@ -64,6 +65,7 @@ func NewReadLogTool(
 			Name:         "read_log",
 			Description:  "Read the last 1 to 200 lines of a permitted log file",
 			ParallelSafe: true,
+			Capability:   schema.CapabilityRead,
 		},
 		handler,
 	)

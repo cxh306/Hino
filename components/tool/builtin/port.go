@@ -11,6 +11,7 @@ import (
 
 	"hino/components/structured"
 	"hino/components/tool"
+	"hino/schema"
 )
 
 type QueryPortInput struct {
@@ -38,6 +39,7 @@ func NewQueryPortTool(
 			Name:         "query_port",
 			Description:  "Query visible local TCP listening processes by port",
 			ParallelSafe: true,
+			Capability:   schema.CapabilityRead,
 		},
 		queryPort,
 	)
