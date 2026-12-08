@@ -42,3 +42,6 @@ coverage.html
 
 # Local cross-run memory
 /.hino/memory/
+
+# Local persisted dialogue
+/.hino/sessions/

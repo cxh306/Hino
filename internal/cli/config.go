@@ -30,9 +30,10 @@ type Config struct {
 	BaseURL  string
 	APIKey   string
 
-	Mode   string
-	Stream bool
-	Prompt string
+	Mode        string
+	Stream      bool
+	Prompt      string
+	SessionFile string
 
 	ConfigRoot string
 	LogRoot    string
@@ -76,6 +77,9 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 
 	fs.SetOutput(output)
+	if chat {
+		fs.StringVar(&config.SessionFile, "session-file", "", "save or resume dialogue in a local JSON file; empty keeps chat in memory")
+	}
 
 	fs.StringVar(
 		&config.Provider,
@@ -196,6 +200,9 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 	config.Prompt = strings.Join(fs.Args(), " ")
 	config.PhaseModels = phaseModels
 
+	if config.SessionFile != "" && strings.TrimSpace(config.SessionFile) == "" {
+		return Config{}, errors.New("session file cannot be blank")
+	}
 	if chat && (config.Mode != ModeReAct || len(fs.Args()) != 0) {
 		return Config{}, errors.New("chat supports react mode and reads prompts from stdin")
 	}

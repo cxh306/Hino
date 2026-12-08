@@ -14,14 +14,27 @@ import (
 	"hino/harness/runtime"
 )
 
-// runChat owns one in-memory ReAct session. Each line starts a fresh Run.
-func runChat(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, approve tool.ApprovalFunc) error {
+// runChat owns one ReAct session, optionally backed by a local file. Each line starts a fresh Run.
+func runChat(ctx context.Context, args []string, input io.Reader, stdout, stderr io.Writer, approve tool.ApprovalFunc) (returnErr error) {
 	config, err := parseConfigFor(args, stderr, true)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	session := runtime.NewSession()
+	var sessionFile *runtime.SessionFile
+	if config.SessionFile != "" {
+		sessionFile, err = runtime.OpenSessionFile(config.SessionFile)
+		if err != nil {
+			return err
+		}
+		defer func() { returnErr = errors.Join(returnErr, sessionFile.Close()) }()
+		session, err = sessionFile.Load()
+		if err != nil {
+			return fmt.Errorf("load session: %w", err)
+		}
 	}
 	initCtx, cancelInit := context.WithTimeout(ctx, config.Timeout)
 	agent, err := buildAgent(initCtx, config, approve)
@@ -30,7 +43,6 @@ func runChat(ctx context.Context, args []string, input io.Reader, stdout, stderr
 		return err
 	}
 
-	session := runtime.NewSession()
 	scanner := bufio.NewScanner(input)
 	// One line per prompt; use Scanner's bounded default input size.
 	for {
@@ -64,6 +76,13 @@ func runChat(ctx context.Context, args []string, input io.Reader, stdout, stderr
 			result, runErr = agent.RunInSession(turnCtx, session, runID, prompt)
 		}
 		cancel()
+		// Session has already committed successful dialogue. Persist before rendering
+		// or checking outer cancellation so completed turns are not silently lost.
+		if sessionFile != nil && result.Status == runtime.RunSucceeded {
+			if err := sessionFile.Save(session); err != nil {
+				return fmt.Errorf("run finished but session save failed; previous saved dialogue retained: %w", err)
+			}
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
