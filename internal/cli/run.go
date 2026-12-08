@@ -18,6 +18,7 @@ const usage = `Usage:
   hino run --checkpoint-file <path> --resume [options]
   hino run --help
   hino chat [options]
+  hino eval [options]
   hino memory put --dir <path> --key <keyword> <note>
   hino memory search --dir <path> <query>
   hino memory delete --dir <path> --key <keyword>
@@ -41,6 +42,9 @@ func runWithApproval(ctx context.Context, args []string, stdout, stderr io.Write
 	case "-h", "--help", "help":
 		_, err := fmt.Fprint(stdout, usage)
 		return err
+
+	case "eval":
+		return runEval(ctx, args[1:], stdout, stderr)
 
 	case "memory":
 		return runMemory(ctx, args[1:], stdout, stderr)
