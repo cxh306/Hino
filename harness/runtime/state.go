@@ -69,6 +69,9 @@ type RunResult struct {
 	History []schema.Message
 	Steps   []StepRecord
 
+	ModelAttempts []ModelAttempt         `json:",omitempty"`
+	ToolBatches   []ToolBatchObservation `json:",omitempty"`
+
 	Usage schema.TokenUsage
 
 	ModelCalls int
@@ -82,6 +85,8 @@ func (r RunResult) Clone() RunResult {
 	r.History = cloneMessages(r.History)
 
 	r.Steps = slices.Clone(r.Steps)
+	r.ModelAttempts = slices.Clone(r.ModelAttempts)
+	r.ToolBatches = slices.Clone(r.ToolBatches)
 
 	for i := range r.Steps {
 		r.Steps[i] = r.Steps[i].Clone()

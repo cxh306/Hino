@@ -377,6 +377,21 @@ func TestRunDAGParallelTasks(t *testing.T) {
 	if result.Status != RunSucceeded {
 		t.Fatal("parallel execution failed")
 	}
+	seenCalls := make(map[int]bool)
+	seenTasks := make(map[string]bool)
+	for _, attempt := range result.ModelAttempts {
+		if seenCalls[attempt.ModelCall] {
+			t.Fatalf("duplicate model call: %d", attempt.ModelCall)
+		}
+		seenCalls[attempt.ModelCall] = true
+		if attempt.Phase == PhaseTask {
+			seenTasks[attempt.TaskID] = true
+		}
+	}
+	if len(seenCalls) != result.ModelCalls || !seenTasks["A"] || !seenTasks["B"] || !seenTasks["C"] {
+		t.Fatalf("missing DAG observations: %+v", result.ModelAttempts)
+	}
+
 }
 
 func TestRunDAGSharedBudget(t *testing.T) {

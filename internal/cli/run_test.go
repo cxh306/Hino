@@ -258,6 +258,8 @@ func TestCLIReAct(t *testing.T) {
 		stderr.String(),
 		"Total tokens: 15",
 	)
+	assertContains(t, stderr.String(), "Observed model attempts: 1 (failed=0, fallback=0)")
+
 }
 
 func TestCLIStreaming(t *testing.T) {

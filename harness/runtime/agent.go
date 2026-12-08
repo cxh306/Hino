@@ -384,11 +384,19 @@ func (a *Agent) executeTurn(
 	}
 
 	// 11. 执行工具。
+	batchStarted := time.Now()
 	results, err := a.executeToolBatch(
 		ctx,
 		state,
 		calls,
 	)
+	batch := ToolBatchObservation{ModelCall: modelCall, Phase: phase, TaskID: state.taskID, Duration: time.Since(batchStarted), Requested: len(calls), Returned: len(results), Failed: err != nil}
+	for _, result := range results {
+		if result.IsError {
+			batch.ToolErrors++
+		}
+	}
+	state.result.ToolBatches = append(state.result.ToolBatches, batch)
 	if err != nil {
 		return schema.Message{}, false, err
 	}

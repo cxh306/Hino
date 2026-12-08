@@ -218,7 +218,13 @@ func (a *Agent) invokeModelOnce(
 		)
 	}
 
+	started := time.Now()
 	response, err := component.Invoke(ctx, request.Clone())
+	attempt := ModelAttempt{ModelCall: modelCall, Phase: phase, TaskID: state.taskID, Component: componentName, Duration: time.Since(started), Failed: err != nil}
+	if response != nil {
+		attempt.Usage = response.Usage
+	}
+	state.result.ModelAttempts = append(state.result.ModelAttempts, attempt)
 
 	event := AgentEvent{
 		Type:      EventModelFinished,

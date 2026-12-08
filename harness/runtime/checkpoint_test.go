@@ -55,6 +55,10 @@ func TestCheckpointPauseResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRunResult(t, done, RunSucceeded, 2, 1, 2)
+	if m := done.Metrics(); m.ObservedModelAttempts != 2 || m.ObservedToolBatches != 1 || m.ReturnedTools != 1 {
+		t.Fatalf("missing checkpoint observations: %+v", m)
+	}
+
 	if done.RunID != first.RunID || !done.StartedAt.Equal(first.StartedAt) || done.Answer != "port occupied" || done.Usage.TotalTokens() != 240 || executed.Load() != 1 {
 		t.Fatalf("resumed: %+v, executed=%d", done, executed.Load())
 	}

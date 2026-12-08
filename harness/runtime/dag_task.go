@@ -217,6 +217,8 @@ func mergeDAGTaskRuns(
 		// Usage 已包含该子任务全部已记录模型调用，
 		// 不能在下面合并 Steps 时再次累加。
 		parent.result.Usage.Add(taskRun.Usage)
+		parent.result.ModelAttempts = append(parent.result.ModelAttempts, taskRun.ModelAttempts...)
+		parent.result.ToolBatches = append(parent.result.ToolBatches, taskRun.ToolBatches...)
 
 		for _, step := range taskRun.Steps {
 			step.Index = len(parent.result.Steps) + 1

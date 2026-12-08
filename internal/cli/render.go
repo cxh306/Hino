@@ -149,7 +149,13 @@ func renderStats(
 		return err
 	}
 	if result.ArtifactDir != "" {
-		_, err = fmt.Fprintf(writer, "Artifact directory: %s\n", result.ArtifactDir)
+		if _, err = fmt.Fprintf(writer, "Artifact directory: %s\n", result.ArtifactDir); err != nil {
+			return err
+		}
+	}
+	metrics := result.Metrics()
+	if metrics.ObservedModelAttempts != 0 || metrics.ObservedToolBatches != 0 {
+		_, err = fmt.Fprintf(writer, "Observed model attempts: %d (failed=%d, fallback=%d)\nModel invocation work: %s\nObserved tool batches: %d (failed=%d)\nReturned tool results: %d/%d (errors=%d)\nTool batch work: %s\n", metrics.ObservedModelAttempts, metrics.FailedModelAttempts, metrics.FallbackAttempts, metrics.ModelDuration, metrics.ObservedToolBatches, metrics.FailedToolBatches, metrics.ReturnedTools, metrics.RequestedTools, metrics.ToolErrors, metrics.ToolBatchDuration)
 	}
 	return err
 }
