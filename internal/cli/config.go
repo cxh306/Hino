@@ -44,6 +44,7 @@ type Config struct {
 	MemoryDir          string
 	MCPEndpoint        string
 	MCPTools           string
+	SkillsDir          string
 
 	MaxModelCalls int
 	MaxToolCalls  int
@@ -164,6 +165,8 @@ func parseConfig(
 	fs.StringVar(&config.MCPEndpoint, "mcp-endpoint", "", "local stateless MCP HTTP endpoint; empty disables MCP")
 	fs.StringVar(&config.MCPTools, "mcp-tools", "", "explicit comma-separated allowlist of MCP tool names")
 
+	fs.StringVar(&config.SkillsDir, "skills-dir", "", "trusted local skills directory; empty disables skills")
+
 	var phaseModels PhaseModelFlags
 
 	fs.Var(
@@ -190,6 +193,10 @@ func parseConfig(
 func (c Config) Validate() error {
 	if err := validateMCPConfig(c); err != nil {
 		return err
+	}
+
+	if c.SkillsDir != "" && strings.TrimSpace(c.SkillsDir) == "" {
+		return errors.New("skills directory cannot be blank")
 	}
 
 	if c.MemoryDir != "" && strings.TrimSpace(c.MemoryDir) == "" {
