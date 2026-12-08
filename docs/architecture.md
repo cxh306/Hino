@@ -386,3 +386,29 @@ Guardrails 是现有 JSON Schema、预算、权限、超时及工具自身资源
 ## 9. V0.5 演进方向
 
 V0.5 将关注 Session、Checkpoint、运行时持久化、可观测性与 Evaluation。V0.4 没有新增持久化 Session 或完整 Coding Agent 工具集。完整验收仍待本地运行，详见 [Evaluation](evaluation.md) 与 [Limitations](limitations.md)。
+
+
+## V0.5 Production Runtime（集成目标）
+
+以下描述 Commit 55–61 已交付的课程设计，尚需在真实集成源码核对并运行完整测试。
+
+- Session 管理成功用户/助手消息对；每轮创建独立 RunState。SessionFile 由 CLI 协调加载及保存，不介入核心循环。
+- Checkpoint 保存独立非流式 ReAct 的 RunResult、预算计数与摘要标记。完整轮次为 ready，执行中为 in_flight，成功结束为 completed。恢复重建运行时对象，不重放不确定操作。
+- ModelAttempt 与 ToolBatchObservation 在原执行边界采集，RunResult 汇总；DAG 子任务独立采集并由父任务合并。Callback 与 AgentEvent 不被替换。
+- Evaluation 在 Runtime 外通过 Runner 获取 RunResult，以固定答案及必要工具证据判分。
+- Executor 区分执行前错误与可能产生副作用的未知结果；Runtime 停止盲目续跑。不替代业务幂等、事务或全局取消。
+- EstimateCost 从 ModelAttempts 及外部配置费率计算已知成本，不进入模型调用路径，不重置预算。Component 仅为逻辑标识。
+
+```mermaid
+flowchart TD
+    CLI[CLI / SDK] --> S[Session / SessionFile]
+    CLI --> R[Existing Agent Runtime]
+    S --> R
+    R --> C[Checkpoint at safe boundaries]
+    R --> T[Model / Tool execution]
+    T --> O[Observations and RunResult]
+    O --> E[Deterministic Evaluation]
+    O --> P[SDK Cost Estimate]
+```
+
+Session、Checkpoint、Evaluation 不必同时启用；上图为能力关系，不是所有 Run 必经的调用链。

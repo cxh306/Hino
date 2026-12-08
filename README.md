@@ -1,6 +1,6 @@
 # Hino (AetherAgent)
 
-A lightweight Agent Framework & Harness written in Go. V0.4.0 release candidate; see [release acceptance](docs/development/v0.4/54-v0.4-release.md) for verification status.
+A lightweight Agent Framework & Harness written in Go. V0.5.0 release candidate (requires course commits 55–61); see [release acceptance](docs/development/v0.5/62-v0.5-release.md) for verification status.
 
 ## Features
 
@@ -13,13 +13,18 @@ A lightweight Agent Framework & Harness written in Go. V0.4.0 release candidate;
 - Capability-based tool permissions (`readonly`, `approval`, `auto`) and per-call human approval.
 - Execution budgets, context preparation, cancellation, model attempt governance and streaming lifecycle events.
 
+- In-memory ReAct sessions, optional local JSON dialogue persistence, and standalone non-streaming ReAct checkpoint recovery at complete iteration boundaries.
+- Per-attempt model and tool-batch observations, deterministic evaluation, conservative tool retry safety, and SDK-side token cost estimates.
+
+The V0.5 entries describe the intended integrated course changes; the full Commit 61 source and regression results have not been verified in the release preparation environment.
+
 ## Architecture
 
 ```text
 Application / CLI
     |
     v
-Harness: runtime, contextmgr, token, artifact, memory, skill
+Harness: runtime, contextmgr, token, artifact, memory, skill, evaluation
     |
     +--> Framework: runnable, adapter, compose, graph, middleware, callback
     +--> Components: model, tool, structured, mcp
@@ -69,7 +74,21 @@ Optional features are disabled by default: result reduction, artifact offloading
   "读取 server.json 并检查端口"
 ```
 
-Memory is explicit reference data, not session recovery or live evidence. Do not store credentials. MCP setup is administrator/developer configuration; see [MCP](docs/development/v0.4/49-mcp-protocol.md) and [approval](docs/development/v0.4/52-human-in-the-loop.md). The client supports only the documented local stateless HTTP JSON subset. Approval is not an OS sandbox.
+Memory is explicit reference data, distinct from session recovery and live evidence. Do not store credentials. MCP setup is administrator/developer configuration; see [MCP](docs/development/v0.4/49-mcp-protocol.md) and [approval](docs/development/v0.4/52-human-in-the-loop.md). The client supports only the documented local stateless HTTP JSON subset. Approval is not an OS sandbox.
+
+### Multi-turn chat and evaluation (V0.5)
+
+After applying commits 55–61 and building the project:
+
+```bash
+./bin/hino chat --provider ollama --model qwen3:8b \
+  --permission-mode readonly --session-file .hino/sessions/demo.json
+# /exit, then run the same command to continue the dialogue.
+./bin/hino eval --provider ollama --model qwen3:8b \
+  --mode react --repeat 3 > react-report.json
+```
+
+Session files save successful dialogue, not in-progress RunState. Checkpoints are a separate standalone ReAct feature; see the [V0.5 release checklist](docs/development/v0.5/62-v0.5-release.md). Local dialogue and checkpoint files can contain sensitive data. Evaluation uses three synthetic tasks, not a general-purpose benchmark. Cost estimation uses SDK-supplied rates, not current provider invoices.
 
 ## Development and release verification
 
@@ -89,6 +108,7 @@ See [Evaluation](docs/evaluation.md) for acceptance criteria and recorded limita
 - [Evaluation](docs/evaluation.md)
 - [Limitations](docs/limitations.md)
 - [V0.4 development index](docs/development/v0.4/README.md)
+- [V0.5 development index](docs/development/v0.5/README.md)
 - [Resume notes](docs/resume.md)
 
 ## Roadmap
@@ -97,5 +117,5 @@ See [Evaluation](docs/evaluation.md) for acceptance criteria and recorded limita
 - [x] V0.2 Composable Agent Framework (implementation)
 - [x] V0.3 Graph Engine (implementation)
 - [x] V0.4 Advanced Harness (implementation; release acceptance pending)
-- [ ] V0.5 Production Runtime
+- [ ] V0.5 Production Runtime (course changes delivered; integrated source and release acceptance pending)
 - [ ] V1.0 Coding Agent

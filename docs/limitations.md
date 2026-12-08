@@ -2,7 +2,7 @@
 
 ## Current Version
 
-V0.4.0 候选版本（功能实现基准为 Commit 52；完整发布验收待确认）
+V0.5.0 候选版本（Commit 55–61 课程交付范围；实际集成源码及完整发布验收待确认）
 
 ## Graph Execution
 
@@ -46,26 +46,19 @@ V0.4.0 候选版本（功能实现基准为 Commit 52；完整发布验收待确
 - Streaming 不支持透明重试及降级。
 - 无法约束第三方 SDK 内部的隐式 HTTP 重试。
 
-## Runtime
+## Runtime（V0.5 集成目标）
 
-- 缺少 Session 持久化。
-- 缺少 Checkpoint Store。
-- 缺少中断恢复机制。
-- 缺少完整分布式调用链追踪。
-- 缺少持久化运行时事件。
+- Session 只支持 ReAct 成功对话，文件明文保存，协作锁不提供分布式一致性；历史增长及旧 Artifact 引用未解决。
+- Checkpoint 仅支持独立非流式 ReAct 完整轮次边界，不支持任意崩溃恢复、DAG、chat、Artifact Store 或审批挂起恢复；in_flight 拒绝自动重放。
+- 可观测性为本地 RunResult 记录，不支持完整分布式 Trace、单工具 Handler 耗时、TTFT 或跨 Run 聚合。
+- 未知工具结果保护不提供业务幂等、全局事务、已经启动任务的回滚或跨 Run 去重。
 
-Target: V0.5
+## Evaluation（V0.5 集成目标）
 
-## Evaluation
-
-- 缺少标准化 Agent Evaluation 数据集。
-- 缺少自动任务成功率统计。
-- 缺少多模型策略效果评估。
-- 模型自我验证不能完全保证结果正确性；已观察到必要文件读取失败但 Verification 通过的案例。
-- 尚无充分的 Linear / DAG 对照数据，不能声明性能提升。
-- 缺少模型推理成本的精确核算。
-
-Target: V0.5
+- 三个合成配置/日志任务的确定性评分，不代表通用 Agent 成功率。严格格式可能拒绝语义正确的回答。
+- 真实模型、多模式对照及统计样本仍待补录；不能声称性能提升。
+- 成本估算依赖调用方费率和逻辑组件映射，缺失 Usage 无法补算；不是完整账单，也未直接接入 eval 报告。
+- 模型自我验证不能完全保证结果正确性。
 
 ## Application
 
@@ -78,6 +71,4 @@ Target: V0.5
 Target: V1.0
 ## Release Acceptance
 
-V0.4 文档基于 Commit 45 原始源码与 Commit 46–52 已交付改动重建；跳过 Commit 53。无法确认实际远端最新 Hash 或用户本地修改。
-
-当前环境 Go 1.23.2 无法满足 `go.mod` 声明的 Go 1.27.4；本轮全项目测试未运行成功。真实模型、正常 DAG 任务、TTY 审批、完整回归、Race Detector 与 go vet 的通过记录需在本地补录。不得将以前独立模块测试当作整个版本通过。详见 [V0.4 验收清单](development/v0.4/54-v0.4-release.md)。
+V0.4 上传基准为 `cbee41c75e0228ddb09b5415580dce34d05f3ce3`。本次仅能核对该源码及 Commit 61 Patch，不能读取 Commit 55–60 的实际 Patch 或最新集成源码。因此当前文档是待核对的 V0.5 发布候选，非完整验收证明。Go 1.23.2 无法满足 go.mod 要求的 Go 1.27.4。详见 [V0.5 验收清单](development/v0.5/62-v0.5-release.md)。

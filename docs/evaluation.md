@@ -370,3 +370,30 @@ go build ./...
 | Required evidence complete | Pending | Pending |
 
 重复运行后记录样本数及实际统计；不预设 Token 降幅、成功率或加速比例。
+
+
+# V0.5 Evaluation
+
+以下为集成验收计划，非本轮通过记录。
+
+| 能力 | 验收目标 | 状态 |
+|---|---|---|
+| Session | 成功轮次可见，失败不提交，预算独立 | Pending |
+| Persistence | 重启恢复，旧快照保护，协作锁 | Pending |
+| Checkpoint | safe-point 恢复、预算恢复、in_flight 拒绝 | Pending |
+| Observability | 重试/降级、DAG 合并、失败及恢复数据 | Pending |
+| Evaluation | 答案与成功证据同时满足，猜测答案失败 | Pending |
+| Retry safety | 未知副作用不自动续跑 | Pending |
+| Cost | 费率、缓存、缺失用量、完整性标记 | Pending |
+
+```bash
+go test ./...
+go test -race ./...
+go vet ./...
+go build -o bin/hino ./cmd/hino
+for mode in react planned dag; do
+  ./bin/hino eval --provider ollama --model qwen3:8b --mode "$mode" --repeat 3 > "$mode-report.json"
+done
+```
+
+每种模式计划执行 9 个 Run。eval 失败时保留 JSON 报告并记录退出状态。记录实际执行数、通过数、失败原因、用量和耗时；取消的部分报告不与完整报告直接比较。每个成功任务的已知成本仅在费率、覆盖率及模型映射一致时可比较。当前 eval JSON 不包含完整逐次用量，成本分析需 SDK 的 RunResult。没有真实模型结果时保持 Pending。

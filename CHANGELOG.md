@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0] — release candidate
+
+### Intended integrated changes (commits 55–61)
+
+- ReAct sessions and optional local JSON persistence of successful dialogue.
+- Standalone non-streaming ReAct checkpoint pause/resume with budget restoration and refusal to replay in-flight operations.
+- Model-attempt and tool-batch observations, including failures and DAG aggregation.
+- Deterministic evaluation of synthetic configuration/log tasks with answer and tool evidence checks.
+- Conservative handling of uncertain outcomes from potentially mutating tools.
+- SDK-side cost estimates using supplied component rates, inclusive token usage and incomplete-coverage reporting.
+
+### Verification / limitations
+
+- Full Commit 61 source was unavailable during release preparation; no integrated build, regression or real-model evaluation pass is claimed.
+- No arbitrary crash recovery, exactly-once external operations, distributed tracing, full billing system or complete Coding Agent toolset.
+- See `docs/development/v0.5/62-v0.5-release.md` before tagging.
+
 ## [0.4.0] — release candidate
 
 ### Added
