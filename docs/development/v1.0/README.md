@@ -8,7 +8,7 @@
 | 66 | [WriteFile](66-write-file.md)（独立发布核心测试已通过，集成测试待验证） |
 | 67 | [RunCommand](67-run-command.md)（独立命令核心测试已通过，集成测试待验证） |
 | 68 | [Coding Agent Runtime](68-coding-agent-runtime.md)（独立证据核心及编排组件测试通过，集成测试待验证） |
-| 69 | Coding Agent Evaluation |
+| 69 | [Coding Agent Evaluation](69-coding-agent-evaluation.md)（独立评估核心及编排测试通过，集成测试待验证） |
 | 70 | V1.0 Release |
 
 后续条目为课程计划，不代表功能已经实现。每节一个 Git Commit。

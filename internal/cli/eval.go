@@ -20,9 +20,14 @@ import (
 // private, synthetic fixtures and no memory, MCP, skills, or artifact store.
 func runEval(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var c Config
-	var repeat int
+	var repeat, parallel int
+	var suite string
+	var enableGoTest bool
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.StringVar(&suite, "suite", "diagnostic", "diagnostic or coding")
+	fs.IntVar(&parallel, "parallel", 1, "coding trials in parallel (1-4)")
+	fs.BoolVar(&enableGoTest, "enable-go-test", false, "explicitly allow non-sandboxed Go tests in synthetic coding fixtures")
 	fs.StringVar(&c.Provider, "provider", ProviderOllama, "model provider")
 	fs.StringVar(&c.Model, "model", os.Getenv("AETHER_MODEL"), "model name")
 	fs.StringVar(&c.BaseURL, "base-url", "", "model API base URL")
@@ -47,6 +52,19 @@ func runEval(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	c.Prompt = "evaluation" // Config.Validate requires a prompt; each case supplies its own goal.
 	if err := c.Validate(); err != nil {
 		return err
+	}
+	switch suite {
+	case "coding":
+		if c.Mode != ModeReAct || !enableGoTest || parallel < 1 || parallel > 4 {
+			return errors.New("coding evaluation requires react, --enable-go-test and parallel 1-4")
+		}
+		return runCodingEval(ctx, c, repeat, parallel, stdout)
+	case "diagnostic":
+		if parallel != 1 || enableGoTest {
+			return errors.New("parallel and Go test execution are coding evaluation options")
+		}
+	default:
+		return fmt.Errorf("unknown evaluation suite: %s", suite)
 	}
 	root, err := os.MkdirTemp("", "hino-eval-*")
 	if err != nil {
