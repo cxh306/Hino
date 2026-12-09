@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"hino/applications/coding"
 	"hino/harness/runtime"
 )
 
@@ -158,4 +159,15 @@ func renderStats(
 		_, err = fmt.Fprintf(writer, "Observed model attempts: %d (failed=%d, fallback=%d)\nModel invocation work: %s\nObserved tool batches: %d (failed=%d)\nReturned tool results: %d/%d (errors=%d)\nTool batch work: %s\n", metrics.ObservedModelAttempts, metrics.FailedModelAttempts, metrics.FallbackAttempts, metrics.ModelDuration, metrics.ObservedToolBatches, metrics.FailedToolBatches, metrics.ReturnedTools, metrics.RequestedTools, metrics.ToolErrors, metrics.ToolBatchDuration)
 	}
 	return err
+}
+
+// renderCodingResult keeps deterministic evidence on stderr and the model answer
+// on stdout. A required verification failure is a CLI error, not a Run failure.
+func renderCodingResult(stdout, stderr io.Writer, result coding.Result, runErr error) error {
+	_, reportErr := fmt.Fprintf(stderr, "Task outcome: %s\nGo test evidence: %s (required=%t)\nWorkspace writes: %d (errors=%d)\n", result.TaskOutcome, result.Evidence.TestStatus, result.RequireGoTest, result.Evidence.SuccessfulWrites, result.Evidence.WriteErrors)
+	renderErr := renderResult(stdout, stderr, result.Run, runErr)
+	if runErr == nil {
+		return errors.Join(renderErr, reportErr, result.VerificationError())
+	}
+	return errors.Join(renderErr, reportErr)
 }

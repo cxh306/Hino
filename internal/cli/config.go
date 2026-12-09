@@ -42,6 +42,7 @@ type Config struct {
 	LogRoot       string
 	WorkspaceRoot string
 	EnableGoTest  bool
+	RequireGoTest bool
 
 	ContextWindow      int
 	MaxOutputTokens    int
@@ -141,6 +142,7 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 
 	fs.StringVar(&config.WorkspaceRoot, "workspace", "", "enable coding tools in this directory; replaces diagnostic tools")
 	fs.BoolVar(&config.EnableGoTest, "enable-go-test", false, "allow executing Go tests in a trusted workspace (not sandboxed)")
+	fs.BoolVar(&config.RequireGoTest, "require-go-test", false, "require observed passing Go test after last write (standalone workspace react only)")
 
 	fs.IntVar(
 		&config.ContextWindow,
@@ -228,6 +230,9 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 func (c Config) Validate() error { return c.validate(false) }
 
 func (c Config) validate(chat bool) error {
+	if c.RequireGoTest && (chat || c.WorkspaceRoot == "" || !c.EnableGoTest || c.PermissionMode == tool.ModeReadOnly || c.Mode != ModeReAct) {
+		return errors.New("--require-go-test requires standalone react, --workspace, --enable-go-test and write/execute authorization")
+	}
 	if c.EnableGoTest && c.WorkspaceRoot == "" {
 		return errors.New("--enable-go-test requires --workspace")
 	}

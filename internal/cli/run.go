@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"hino/applications/coding"
 	"hino/components/tool"
 	"hino/harness/runtime"
 )
@@ -87,6 +88,19 @@ func runWithApproval(ctx context.Context, args []string, stdout, stderr io.Write
 
 	if config.CheckpointFile != "" {
 		return runCheckpoint(ctx, agent, config, runID, stdout, stderr)
+	}
+
+	if config.WorkspaceRoot != "" && config.Mode == ModeReAct {
+		service, err := coding.NewService(agent, config.RequireGoTest)
+		if err != nil {
+			return err
+		}
+		request := coding.Request{RunID: runID, Goal: config.Prompt}
+		if config.Stream {
+			request.OnEvent = newStreamRenderer(stderr).Render
+		}
+		result, runErr := service.Run(ctx, request)
+		return renderCodingResult(stdout, stderr, result, runErr)
 	}
 
 	var result runtime.RunResult
