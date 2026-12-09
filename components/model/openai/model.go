@@ -33,6 +33,7 @@ type Config struct {
 	Model           string
 	Timeout         time.Duration
 	TokenLimitField TokenLimitField
+	ReasoningEffort string
 }
 
 type OpenAIModel struct {
@@ -41,11 +42,15 @@ type OpenAIModel struct {
 	model           string
 	client          *http.Client
 	tokenLimitField TokenLimitField
+	reasoningEffort string
 }
 
 var _ model.ChatModel = (*OpenAIModel)(nil)
 
 func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
+	if cfg.ReasoningEffort != "" && cfg.ReasoningEffort != "none" {
+		return nil, fmt.Errorf("unsupported reasoning effort")
+	}
 	switch cfg.TokenLimitField {
 	case "":
 		cfg.TokenLimitField = TokenLimitCompletion
@@ -80,7 +85,7 @@ func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
 	if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/chat/completions") {
 		return nil, fmt.Errorf("base url must not include /chat/completions")
 	}
-	return &OpenAIModel{baseURL: strings.TrimRight(u.String(), "/"), apiKey: cfg.APIKey, model: cfg.Model, tokenLimitField: cfg.TokenLimitField, client: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &OpenAIModel{baseURL: strings.TrimRight(u.String(), "/"), apiKey: cfg.APIKey, model: cfg.Model, tokenLimitField: cfg.TokenLimitField, reasoningEffort: cfg.ReasoningEffort, client: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 // APIError exposes the HTTP status and optional provider diagnostics.
@@ -152,6 +157,7 @@ func (m *OpenAIModel) openResponse(
 		return nil, fmt.Errorf("convert request: %w", err)
 	}
 
+	payload.ReasoningEffort = m.reasoningEffort
 	payload.Stream = stream
 
 	if stream {

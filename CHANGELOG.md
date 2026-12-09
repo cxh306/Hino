@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0] — release candidate
+
+- Commits 63–67: Workspace, bounded source reading and literal search, exact unique edit, atomic exclusive creation and opt-in Go test execution.
+- Commits 68–69: reusable Coding Profile/Service, Chain/Router, isolated deterministic evaluation with bounded Parallel batches.
+- Commit 70: optional Ollama reasoning-effort `none` request, bounded diagnostic categories and tool-name trace, separate objective/process/final-fixture checks; strict pass criteria unchanged.
+- Integrated source reviewed; full Go 1.27.4 regression unavailable in preparation environment. Two user-provided Qwen3 8B runs returned 0/3; no performance improvement or production-readiness claim. See `docs/development/v1.0/70-v1.0-release.md`.
+
 ## [0.5.0] — release candidate
 
 ### Intended integrated changes (commits 55–61)

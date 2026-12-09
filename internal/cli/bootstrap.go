@@ -189,11 +189,12 @@ func buildModels(
 	}
 
 	modelConfig := provider.Config{
-		Provider: config.Provider,
-		Model:    config.Model,
-		BaseURL:  config.BaseURL,
-		APIKey:   config.APIKey,
-		Timeout:  config.Timeout,
+		ReasoningEffort: config.ReasoningEffort,
+		Provider:        config.Provider,
+		Model:           config.Model,
+		BaseURL:         config.BaseURL,
+		APIKey:          config.APIKey,
+		Timeout:         config.Timeout,
 	}
 
 	defaultModel, err := factory.Create(modelConfig)

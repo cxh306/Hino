@@ -388,9 +388,9 @@ Guardrails 是现有 JSON Schema、预算、权限、超时及工具自身资源
 V0.5 将关注 Session、Checkpoint、运行时持久化、可观测性与 Evaluation。V0.4 没有新增持久化 Session 或完整 Coding Agent 工具集。完整验收仍待本地运行，详见 [Evaluation](evaluation.md) 与 [Limitations](limitations.md)。
 
 
-## V0.5 Production Runtime（集成目标）
+## 10. V0.5 Production Runtime
 
-以下描述 Commit 55–61 已交付的课程设计，尚需在真实集成源码核对并运行完整测试。
+以下模块已在本次上传的集成源码中检查；完整工具链下的回归仍待验证。
 
 - Session 管理成功用户/助手消息对；每轮创建独立 RunState。SessionFile 由 CLI 协调加载及保存，不介入核心循环。
 - Checkpoint 保存独立非流式 ReAct 的 RunResult、预算计数与摘要标记。完整轮次为 ready，执行中为 in_flight，成功结束为 completed。恢复重建运行时对象，不重放不确定操作。
@@ -412,3 +412,37 @@ flowchart TD
 ```
 
 Session、Checkpoint、Evaluation 不必同时启用；上图为能力关系，不是所有 Run 必经的调用链。
+
+
+## 11. V1.0 Coding Agent 应用层
+
+```mermaid
+flowchart TD
+    CLI[CLI] --> P[Coding Profile]
+    CLI --> S[Coding Service]
+    P --> R[Registry / Executor]
+    P --> W[Shared Workspace]
+    S --> Q[Router: plain / stream]
+    Q --> A[Existing ReAct Agent]
+    A --> M[Context preparation / Model execution]
+    M --> A
+    A --> R
+    R --> W
+    W --> F[Read / Search / Edit / Write / Go test]
+    A --> O[RunResult / Steps / Usage]
+    O --> E[Evidence report]
+    V[Evaluation: independent trials] --> S
+    E --> V
+```
+
+- `applications/coding/profile.go` 组装 Workspace、工具、提示及权限配置。CLI 仍负责构造通用模型与 Agent；`service.go` 使用 `compose.Router` 路由普通/流式执行，并用 `compose.Then` 组织执行和报告。Execution Envelope 保留部分结果及错误；不复制 Agent Loop、不重置预算。
+- `components/tool/builtin`：ReadFile 1-based 闭区间、有界读取；SearchCode 字面量匹配、有界遍历、明确不完整搜索；EditFile 唯一文本替换、临时文件与 Rename；WriteFile 以 Link 原子无覆盖发布；RunCommand 仅固定 Go test 参数、显式启用、受限环境及进程组取消。`os.Root` 约束文件操作，单 Workspace 写锁协调写入和测试，但不能限制任意外部进程。
+- `ErrToolNotApplied` 区分已知未提交与未知副作用；测试非零退出是正常观察结果，不等于工具执行异常。权限、预算、Context、事件及工具结果记录仍由现有 Harness 管理。
+- Evidence 按 StepRecord 的工具批次提取测试结果，后续写入使此前测试过期。`--require-go-test` 是明确必要条件，不代表任意自然语言任务完成。
+- `applications/coding/evaluation` 为 Lookup/Create/Repair 各次试验创建独立临时 Workspace 与 Agent，Chain 组织执行/评分，Parallel 有界批次收集失败及成功结果。严格检查最终 fixture、答案、必要工具序列及 Runtime 结果；Commit 70 独立报告目标、流程、最终 fixture 检查与诊断。不是通用 benchmark 或安全审计。
+- `--reasoning-effort none` 仅通过 Ollama provider 显式传递；默认省略字段。不是动态模型路由，也不保证模型服务支持或推理关闭成功。
+- 可选 API/SDK 可复用 Coding Service，但 HTTP Server、多租户调度和 OS sandbox 未实现。Coding 证据报告目前只接入 standalone ReAct；通用 Planned / DAG 保留，动态 DAG 并非 Coding 默认路径。
+
+## 12. 发布验证
+
+完整代码基准与验收门槛见 [V1.0 Release](development/v1.0/70-v1.0-release.md)，运行边界见 [Limitations](limitations.md)。

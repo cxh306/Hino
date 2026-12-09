@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"hino/components/model"
 	"hino/components/model/ollama"
 	"hino/components/model/openai"
@@ -21,6 +22,9 @@ func NewBuiltinFactory() (*Factory, error) {
 }
 
 func createOpenAIModel(config Config) (model.ChatModel, error) {
+	if config.ReasoningEffort != "" {
+		return nil, errors.New("reasoning effort is only enabled for the Ollama provider")
+	}
 	return openai.NewOpenAIModel(
 		openai.Config{
 			Model:   config.Model,
@@ -34,9 +38,10 @@ func createOpenAIModel(config Config) (model.ChatModel, error) {
 func createOllamaModel(config Config) (model.ChatModel, error) {
 	return ollama.NewOllamaModel(
 		ollama.Config{
-			Model:   config.Model,
-			BaseURL: config.BaseURL,
-			Timeout: config.Timeout,
+			ReasoningEffort: config.ReasoningEffort,
+			Model:           config.Model,
+			BaseURL:         config.BaseURL,
+			Timeout:         config.Timeout,
 		},
 	)
 }

@@ -29,6 +29,8 @@ type Observation struct {
 	ModelCalls, ToolCalls      int
 	Usage                      schema.TokenUsage
 	Batches                    [][]schema.ToolResult
+	RuntimeErrorCode           string
+	FinishReason               schema.FinishReason
 }
 type Runner func(context.Context, Request) (Observation, error)
 
@@ -36,17 +38,38 @@ type Options struct {
 	Repeat, Parallel int
 	Timeout          time.Duration
 }
+
+// Trace contains only allowlisted names and execution flags, never raw inputs or results.
+type ToolTrace struct {
+	Batch          int    `json:"batch"`
+	Name           string `json:"name"`
+	IsError        bool   `json:"is_error"`
+	OutcomeUnknown bool   `json:"outcome_unknown"`
+}
+type Grade struct {
+	RuntimePassed    bool `json:"runtime_passed"`
+	ObjectiveChecked bool `json:"objective_checked"`
+	ObjectiveMet     bool `json:"objective_met"`
+	ProcessRequired  bool `json:"process_required"`
+	ProcessPassed    bool `json:"process_passed"`
+	FixtureChecked   bool `json:"fixture_checked"`
+	FixtureMatches   bool `json:"fixture_matches"`
+}
 type Outcome struct {
-	Case       string            `json:"case"`
-	Trial      int               `json:"trial"`
-	Passed     bool              `json:"passed"`
-	Status     string            `json:"runtime_status"`
-	TestStatus string            `json:"test_status,omitempty"`
-	Reasons    []string          `json:"reasons,omitempty"`
-	ModelCalls int               `json:"model_calls"`
-	ToolCalls  int               `json:"tool_calls"`
-	Usage      schema.TokenUsage `json:"usage"`
-	Duration   time.Duration     `json:"duration_ns"`
+	Grade            Grade               `json:"grade"`
+	RuntimeErrorCode string              `json:"runtime_error_code,omitempty"`
+	FinishReason     schema.FinishReason `json:"finish_reason,omitempty"`
+	ToolTrace        []ToolTrace         `json:"tool_trace"`
+	Case             string              `json:"case"`
+	Trial            int                 `json:"trial"`
+	Passed           bool                `json:"passed"`
+	Status           string              `json:"runtime_status"`
+	TestStatus       string              `json:"test_status,omitempty"`
+	Reasons          []string            `json:"reasons,omitempty"`
+	ModelCalls       int                 `json:"model_calls"`
+	ToolCalls        int                 `json:"tool_calls"`
+	Usage            schema.TokenUsage   `json:"usage"`
+	Duration         time.Duration       `json:"duration_ns"`
 }
 type Report struct {
 	Planned     int               `json:"planned"`
@@ -176,11 +199,36 @@ func runTrial(parent context.Context, job trial, timeout time.Duration, run Runn
 func gradeTrial(ctx context.Context, x trialRun) Outcome {
 	c, o := x.trial.c, x.obs
 	r := Outcome{Case: c.name, Trial: x.trial.n, Status: o.Status, TestStatus: o.TestStatus, ModelCalls: o.ModelCalls, ToolCalls: o.ToolCalls, Usage: o.Usage}
-	if x.err != nil || o.Status != "succeeded" || ctx.Err() != nil {
+	r.RuntimeErrorCode = o.RuntimeErrorCode
+	if x.err != nil && r.RuntimeErrorCode == "" {
+		r.RuntimeErrorCode = "execution_error"
+	}
+	if ctx.Err() != nil && r.RuntimeErrorCode == "" {
+		r.RuntimeErrorCode = "context_ended"
+	}
+	r.FinishReason = o.FinishReason
+	r.ToolTrace = traceTools(o.Batches)
+	r.Grade.RuntimePassed = x.err == nil && o.Status == "succeeded" && ctx.Err() == nil
+	r.Grade.ProcessRequired = c.readPath != "" || c.requireTest
+	r.Grade.ProcessPassed = true
+	if !r.Grade.RuntimePassed {
 		r.Reasons = append(r.Reasons, "runtime did not complete successfully")
 	}
 	if ctx.Err() == nil {
-		if err := checkFiles(x.root, c.expected); err != nil {
+		r.Grade.FixtureChecked = true
+		r.Grade.FixtureMatches = checkFiles(x.root, c.expected) == nil
+		r.Grade.ObjectiveChecked = true
+		// Only the target is checked here. The independent full fixture check
+		// still enforces protected files and absence of unexpected entries.
+		switch c.name {
+		case "lookup":
+			r.Grade.ObjectiveMet = strings.TrimSpace(o.Answer) == c.answer
+		case "create":
+			r.Grade.ObjectiveMet = checkTarget(x.root, "flags.go", c.expected["flags.go"])
+		case "repair":
+			r.Grade.ObjectiveMet = checkTarget(x.root, "calculator.go", c.expected["calculator.go"]) && o.TestStatus == "passed"
+		}
+		if !r.Grade.FixtureMatches {
 			r.Reasons = append(r.Reasons, "final workspace differs from expected fixture")
 		}
 	}
@@ -188,13 +236,47 @@ func gradeTrial(ctx context.Context, x trialRun) Outcome {
 		r.Reasons = append(r.Reasons, "final answer mismatch")
 	}
 	if c.readPath != "" && !lookupEvidence(o.Batches, c.readPath, c.expected[c.readPath]) {
+		r.Grade.ProcessPassed = false
 		r.Reasons = append(r.Reasons, "missing successful search/read evidence")
 	}
 	if c.requireTest && (o.TestStatus != "passed" || !observedRepair(o.Batches)) {
+		r.Grade.ProcessPassed = false
 		r.Reasons = append(r.Reasons, "missing failed-test, successful edit and current passing-test evidence")
 	}
 	r.Passed = len(r.Reasons) == 0
 	return r
+}
+
+// checkTarget independently checks one fixed regular file, using a bounded read.
+// Like checkFiles, this assumes trusted fixture processes and is not a sandbox.
+func checkTarget(root, name, expected string) bool {
+	path := filepath.Join(root, name)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(expected)) {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(len(expected))+1))
+	return err == nil && string(data) == expected
+}
+func traceTools(batches [][]schema.ToolResult) []ToolTrace {
+	trace := make([]ToolTrace, 0)
+	for i, batch := range batches {
+		for _, r := range batch {
+			name := r.Name
+			switch name {
+			case "search_code", "read_file", "edit_file", "write_file", "run_command":
+			default:
+				name = "other"
+			}
+			trace = append(trace, ToolTrace{Batch: i + 1, Name: name, IsError: r.IsError, OutcomeUnknown: r.OutcomeUnknown})
+		}
+	}
+	return trace
 }
 
 // Fixed fixtures contain flat paths only. Reject unexpected directory entries,

@@ -1,6 +1,6 @@
 # Hino (AetherAgent)
 
-A lightweight Agent Framework & Harness written in Go. V0.5.0 release candidate (requires course commits 55–61); see [release acceptance](docs/development/v0.5/62-v0.5-release.md) for verification status.
+A lightweight Agent Framework & Harness written in Go. V1.0.0 release candidate: Go Agent Framework & Harness plus a local Coding Agent. See [release acceptance](docs/development/v1.0/70-v1.0-release.md) for verification status.
 
 ## Features
 
@@ -16,12 +16,15 @@ A lightweight Agent Framework & Harness written in Go. V0.5.0 release candidate 
 - In-memory ReAct sessions, optional local JSON dialogue persistence, and standalone non-streaming ReAct checkpoint recovery at complete iteration boundaries.
 - Per-attempt model and tool-batch observations, deterministic evaluation, conservative tool retry safety, and SDK-side token cost estimates.
 
-The V0.5 entries describe the intended integrated course changes; the full Commit 61 source and regression results have not been verified in the release preparation environment.
+- Workspace-scoped source reading/search, exact-match editing, exclusive new-file creation, and opt-in bounded Go test execution.
+- Coding Profile/Service, evidence-based verification, deterministic isolated coding evaluation, and an explicit Ollama thinking-control request.
+
+The integrated source has been inspected through Commit 69. Full compilation, regression and real-model acceptance remain release gates; the observed coding evaluation baseline is 0/3, not a successful release benchmark.
 
 ## Architecture
 
 ```text
-Application / CLI
+Application / CLI / reusable coding Service
     |
     v
 Harness: runtime, contextmgr, token, artifact, memory, skill, evaluation
@@ -78,7 +81,7 @@ Memory is explicit reference data, distinct from session recovery and live evide
 
 ### Multi-turn chat and evaluation (V0.5)
 
-After applying commits 55–61 and building the project:
+After building the project:
 
 ```bash
 ./bin/hino chat --provider ollama --model qwen3:8b \
@@ -89,6 +92,18 @@ After applying commits 55–61 and building the project:
 ```
 
 Session files save successful dialogue, not in-progress RunState. Checkpoints are a separate standalone ReAct feature; see the [V0.5 release checklist](docs/development/v0.5/62-v0.5-release.md). Local dialogue and checkpoint files can contain sensitive data. Evaluation uses three synthetic tasks, not a general-purpose benchmark. Cost estimation uses SDK-supplied rates, not current provider invoices.
+
+### Coding Agent (V1.0)
+
+```bash
+./bin/hino run --provider ollama --model qwen3:8b \
+  --workspace . --permission-mode readonly \
+  "Find BudgetTracker and explain its implementation"
+./bin/hino eval --suite coding --provider ollama --model qwen3:8b \
+  --enable-go-test --reasoning-effort none --repeat 1 --parallel 1 --timeout 10m
+```
+
+`--reasoning-effort none` requests disabled thinking through Ollama's compatible API; the installed service/model must support it. Omit the flag to preserve the original behavior. Evaluation is strict and reports objective, process and fixture checks independently. A nonzero exit indicates unsuccessful evaluation or execution. `--enable-go-test` runs actual project code under the operator account; use trusted fixtures and isolated environments. See [architecture](docs/architecture.md) and [limitations](docs/limitations.md).
 
 ## Development and release verification
 

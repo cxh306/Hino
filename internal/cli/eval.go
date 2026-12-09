@@ -25,6 +25,7 @@ func runEval(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	var enableGoTest bool
 	fs := flag.NewFlagSet("eval", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.StringVar(&c.ReasoningEffort, "reasoning-effort", "", "Ollama only: none to request disabled thinking")
 	fs.StringVar(&suite, "suite", "diagnostic", "diagnostic or coding")
 	fs.IntVar(&parallel, "parallel", 1, "coding trials in parallel (1-4)")
 	fs.BoolVar(&enableGoTest, "enable-go-test", false, "explicitly allow non-sandboxed Go tests in synthetic coding fixtures")

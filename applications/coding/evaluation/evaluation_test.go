@@ -188,3 +188,64 @@ func TestCheckFilesRejectsSymlink(t *testing.T) {
 		t.Fatal("symlink accepted")
 	}
 }
+
+func TestGradeSeparatesObjectiveAndProcess(t *testing.T) {
+	r, err := Run(context.Background(), Options{1, 1, time.Second}, func(ctx context.Context, q Request) (Observation, error) {
+		o, err := successful(ctx, q)
+		if err != nil {
+			return o, err
+		}
+		if q.ReadOnly {
+			o.Batches = o.Batches[:1]
+		}
+		if q.RequireGoTest {
+			o.Batches = o.Batches[1:]
+		}
+		if !q.ReadOnly && !q.RequireGoTest {
+			o.Status = "failed"
+			o.FinishReason = schema.FinishLength
+			o.RuntimeErrorCode = "model_output_truncated"
+			if err := os.Remove(filepath.Join(q.Root, "flags.go")); err != nil {
+				return o, err
+			}
+			return o, errors.New("private failure")
+		}
+		return o, nil
+	})
+	if err != nil || r.Passed != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for _, i := range []int{0, 2} {
+		o := r.Outcomes[i]
+		if !o.Grade.RuntimePassed || !o.Grade.ObjectiveChecked || !o.Grade.ObjectiveMet || !o.Grade.FixtureMatches || !o.Grade.ProcessRequired || o.Grade.ProcessPassed || o.Passed || len(o.ToolTrace) == 0 {
+			t.Fatalf("%+v", o)
+		}
+	}
+	o := r.Outcomes[1]
+	if o.Grade.RuntimePassed || o.Grade.ObjectiveMet || o.Grade.FixtureMatches || o.RuntimeErrorCode != "model_output_truncated" || o.FinishReason != schema.FinishLength || len(o.ToolTrace) != 0 {
+		t.Fatalf("%+v", o)
+	}
+}
+
+func TestGradeProtectedFixtureAndTracePrivacy(t *testing.T) {
+	r, err := Run(context.Background(), Options{1, 1, time.Second}, func(ctx context.Context, q Request) (Observation, error) {
+		o, err := successful(ctx, q)
+		if err != nil {
+			return o, err
+		}
+		if !q.ReadOnly && !q.RequireGoTest {
+			if err := os.WriteFile(filepath.Join(q.Root, "go.mod"), []byte("changed"), 0600); err != nil {
+				return o, err
+			}
+			o.Batches = [][]schema.ToolResult{{{Name: "secret", Content: "secret", CallID: "secret", IsError: true}}}
+		}
+		return o, nil
+	})
+	if err != nil || r.Passed != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	o := r.Outcomes[1]
+	if !o.Grade.ObjectiveMet || o.Grade.FixtureMatches || o.Passed || len(o.ToolTrace) != 1 || o.ToolTrace[0].Name != "other" || !o.ToolTrace[0].IsError {
+		t.Fatalf("%+v", o)
+	}
+}

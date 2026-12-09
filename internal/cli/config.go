@@ -25,10 +25,11 @@ const (
 )
 
 type Config struct {
-	Provider string
-	Model    string
-	BaseURL  string
-	APIKey   string
+	Provider        string
+	Model           string
+	BaseURL         string
+	APIKey          string
+	ReasoningEffort string
 
 	Mode            string
 	Stream          bool
@@ -83,6 +84,7 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 
 	fs.SetOutput(output)
+	fs.StringVar(&config.ReasoningEffort, "reasoning-effort", "", "Ollama only: none to request disabled thinking; default preserves provider behavior")
 	if chat {
 		fs.StringVar(&config.SessionFile, "session-file", "", "save or resume dialogue in a local JSON file; empty keeps chat in memory")
 	} else {
@@ -273,6 +275,10 @@ func (c Config) validate(chat bool) error {
 	}
 	if strings.TrimSpace(c.Provider) == "" {
 		return errors.New("provider is required")
+	}
+
+	if c.ReasoningEffort != "" && (c.Provider != ProviderOllama || c.ReasoningEffort != "none") {
+		return errors.New("reasoning-effort supports only none with Ollama")
 	}
 
 	switch c.Mode {

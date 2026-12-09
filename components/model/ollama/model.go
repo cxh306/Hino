@@ -9,9 +9,10 @@ import (
 )
 
 type Config struct {
-	BaseURL string
-	Model   string
-	Timeout time.Duration
+	BaseURL         string
+	Model           string
+	Timeout         time.Duration
+	ReasoningEffort string
 }
 
 type OllamaModel struct {
@@ -33,6 +34,7 @@ func NewOllamaModel(cfg Config) (*OllamaModel, error) {
 		Model:           cfg.Model,
 		Timeout:         cfg.Timeout,
 		TokenLimitField: openai.TokenLimitLegacy,
+		ReasoningEffort: cfg.ReasoningEffort,
 	})
 	if err != nil {
 		return nil, err

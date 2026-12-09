@@ -10,6 +10,7 @@ type chatRequest struct {
 	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
 	MaxTokens           int           `json:"max_tokens,omitempty"`
 	Temperature         float64       `json:"temperature"`
+	ReasoningEffort     string        `json:"reasoning_effort,omitempty"`
 	Stream              bool          `json:"stream"`
 
 	ResponseFormat *chatResponseFormat `json:"response_format,omitempty"`
