@@ -34,6 +34,7 @@ func NewRunCommandTool(registry *structured.SchemaRegistry, workspace *Workspace
 		Description:  "Run only the exact command go test ./... in the trusted workspace (CGO disabled, cached dependencies only, no shell or custom flags). Runs project code; respect authorization. Returns passed, exit_code and bounded output. A nonzero exit code is an observed test/build failure, not a transport error. Do not claim tests passed unless passed is true.",
 		ParallelSafe: false,
 		Capability:   schema.CapabilityExecute,
+		RetainResult: true,
 	}, func(ctx context.Context, input RunCommandInput) (RunCommandOutput, error) {
 		args, err := goTestArgs(input.Command)
 		if err != nil {

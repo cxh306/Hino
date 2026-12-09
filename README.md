@@ -19,7 +19,7 @@ A lightweight Agent Framework & Harness written in Go. V1.0.0 release candidate:
 - Workspace-scoped source reading/search, exact-match editing, exclusive new-file creation, and opt-in bounded Go test execution.
 - Coding Profile/Service, evidence-based verification, deterministic isolated coding evaluation, and an explicit Ollama thinking-control request.
 
-The integrated source has been inspected through Commit 69. Full compilation, regression and real-model acceptance remain release gates; the observed coding evaluation baseline is 0/3, not a successful release benchmark.
+Local verification with Go 1.27.4 passed the full test suite, race checks, vet, and build. With Ollama and `qwen3:8b`, the three fixed coding tasks passed 9/9 trials after clarifying the required tool sequence in the task prompts. See [local verification](docs/development/v1.0/70-v1.0-release.md#2026-12-09-本地复测) for the baseline and settings.
 
 ## Architecture
 

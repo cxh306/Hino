@@ -19,6 +19,9 @@ type ToolInfo struct {
 	Parameters   json.RawMessage
 	ParallelSafe bool           `json:"-"`
 	Capability   ToolCapability `json:"-"`
+
+	// RetainResult keeps bounded tool output in the run's step records when offloaded.
+	RetainResult bool `json:"-"`
 }
 
 type ToolCall struct {

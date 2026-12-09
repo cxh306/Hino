@@ -438,7 +438,7 @@ flowchart TD
 - `applications/coding/profile.go` 组装 Workspace、工具、提示及权限配置。CLI 仍负责构造通用模型与 Agent；`service.go` 使用 `compose.Router` 路由普通/流式执行，并用 `compose.Then` 组织执行和报告。Execution Envelope 保留部分结果及错误；不复制 Agent Loop、不重置预算。
 - `components/tool/builtin`：ReadFile 1-based 闭区间、有界读取；SearchCode 字面量匹配、有界遍历、明确不完整搜索；EditFile 唯一文本替换、临时文件与 Rename；WriteFile 以 Link 原子无覆盖发布；RunCommand 仅固定 Go test 参数、显式启用、受限环境及进程组取消。`os.Root` 约束文件操作，单 Workspace 写锁协调写入和测试，但不能限制任意外部进程。
 - `ErrToolNotApplied` 区分已知未提交与未知副作用；测试非零退出是正常观察结果，不等于工具执行异常。权限、预算、Context、事件及工具结果记录仍由现有 Harness 管理。
-- Evidence 按 StepRecord 的工具批次提取测试结果，后续写入使此前测试过期。`--require-go-test` 是明确必要条件，不代表任意自然语言任务完成。
+- Evidence 按 StepRecord 的工具批次提取测试结果，后续写入使此前测试过期。启用 Artifact Offloading 时，模型收到测试输出的预览和引用，StepRecord 保留有大小上限的命令结果供验证。`--require-go-test` 是明确必要条件，不代表任意自然语言任务完成。
 - `applications/coding/evaluation` 为 Lookup/Create/Repair 各次试验创建独立临时 Workspace 与 Agent，Chain 组织执行/评分，Parallel 有界批次收集失败及成功结果。严格检查最终 fixture、答案、必要工具序列及 Runtime 结果；Commit 70 独立报告目标、流程、最终 fixture 检查与诊断。不是通用 benchmark 或安全审计。
 - `--reasoning-effort none` 仅通过 Ollama provider 显式传递；默认省略字段。不是动态模型路由，也不保证模型服务支持或推理关闭成功。
 - 可选 API/SDK 可复用 Coding Service，但 HTTP Server、多租户调度和 OS sandbox 未实现。Coding 证据报告目前只接入 standalone ReAct；通用 Planned / DAG 保留，动态 DAG 并非 Coding 默认路径。

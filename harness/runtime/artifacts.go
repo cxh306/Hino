@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	"hino/components/tool"
 	"hino/components/tool/builtin"
@@ -70,9 +71,28 @@ func (a *Agent) prepareToolResults(ctx context.Context, state *RunState, results
 		return results, contextmgr.ReduceToolResults(results, a.config.MaxToolResultRunes), nil
 	}
 	offloaded, err := contextmgr.OffloadToolResults(ctx, state.artifacts.store, results, a.config.MaxToolResultRunes)
+	for i, result := range offloaded {
+		if result.ArtifactID == "" {
+			continue
+		}
+		registered, ok := state.artifacts.registry.Get(result.Name)
+		if !ok || !registered.Info().RetainResult {
+			continue
+		}
+
+		// Keep authoritative evidence from the executor in the run record.
+		// The model still sees the bounded preview and artifact reference.
+		if recorded == nil {
+			recorded = slices.Clone(offloaded)
+		}
+		recorded[i] = results[i]
+	}
+	if recorded == nil {
+		recorded = offloaded
+	}
 	if err != nil {
-		return offloaded, nil, err
+		return recorded, nil, err
 	}
 	// 结果已带引用/预览，分页 JSON 也已限制长度；不要二次 Reduction。
-	return offloaded, offloaded, nil
+	return recorded, offloaded, nil
 }

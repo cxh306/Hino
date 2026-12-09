@@ -60,7 +60,7 @@ func TestCLICodingEval(t *testing.T) {
 			} else {
 				writeCompletion(w, "created", "stop", nil)
 			}
-		case strings.HasPrefix(goal, "Run Go tests, repair"):
+		case strings.Contains(goal, "implementation of Add"):
 			switch toolCount {
 			case 0, 3:
 				call("run_command", map[string]any{"command": "go test ./..."})
