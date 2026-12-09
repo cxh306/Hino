@@ -108,7 +108,7 @@ func TestCLIWorkspaceEditRepair(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		if len(request.Tools) != 3 || request.Tools[0].Function.Name != "edit_file" || request.Tools[1].Function.Name != "read_file" || request.Tools[2].Function.Name != "search_code" {
+		if len(request.Tools) != 4 || request.Tools[0].Function.Name != "edit_file" || request.Tools[1].Function.Name != "read_file" || request.Tools[2].Function.Name != "search_code" || request.Tools[3].Function.Name != "write_file" {
 			t.Errorf("unexpected tools %+v", request.Tools)
 		}
 		hasResult := func(id, content string) bool {
@@ -163,6 +163,67 @@ func TestCLIWorkspaceEditRepair(t *testing.T) {
 	}
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != "package main\n// new\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestCLIWorkspaceWriteAndVerify(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	root := t.TempDir()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Role, Content string
+				ToolCallID    string `json:"tool_call_id"`
+			}
+			Tools []struct{ Function struct{ Name string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		if len(request.Tools) != 4 || request.Tools[3].Function.Name != "write_file" {
+			t.Errorf("unexpected tools %+v", request.Tools)
+		}
+		hasResult := func(id, content string) bool {
+			for _, m := range request.Messages {
+				if m.Role == "tool" && m.ToolCallID == id && strings.Contains(m.Content, content) {
+					return true
+				}
+			}
+			return false
+		}
+		call := func(id, name, args string) {
+			writeCompletion(w, "", "tool_calls", []map[string]any{{"id": id, "type": "function", "function": map[string]any{"name": name, "arguments": args}}})
+		}
+		switch calls.Add(1) {
+		case 1:
+			call("w1", "write_file", `{"path":"new.go","content":"package demo\n"}`)
+		case 2:
+			if !hasResult("w1", `"created":true`) {
+				t.Error("missing creation result")
+			}
+			call("r1", "read_file", `{"path":"new.go"}`)
+		case 3:
+			if !hasResult("r1", "package demo") {
+				t.Error("missing readback")
+			}
+			writeCompletion(w, "creation verified", "stop", nil)
+		default:
+			t.Error("unexpected extra call")
+			w.WriteHeader(500)
+		}
+	}))
+	defer server.Close()
+	var stdout, stderr bytes.Buffer
+	err := Run(context.Background(), testCLIArgs(t, server.URL, "--workspace", root, "--permission-mode", "auto", "create new.go"), &stdout, &stderr)
+	if err != nil || calls.Load() != 3 || !strings.Contains(stdout.String(), "creation verified") {
+		t.Fatalf("calls=%d stdout=%q stderr=%q err=%v", calls.Load(), stdout.String(), stderr.String(), err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "new.go"))
+	if err != nil || string(b) != "package demo\n" {
 		t.Fatalf("%q %v", b, err)
 	}
 }

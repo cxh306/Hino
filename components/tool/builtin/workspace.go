@@ -10,11 +10,11 @@ import (
 
 const maxSourceBytes = 4 * 1024 * 1024
 
-// Workspace owns a trusted immutable root path and serializes its own edits.
+// Workspace owns a trusted immutable root path and serializes its own writes.
 // It owns no open file descriptors; each operation opens and closes its root.
 type Workspace struct {
-	root   string
-	editMu sync.Mutex
+	root    string
+	writeMu sync.Mutex
 }
 
 func NewWorkspace(root string) (*Workspace, error) {

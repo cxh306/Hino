@@ -3,12 +3,9 @@ package builtin
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // EditFile replaces exactly one occurrence in an existing regular file.
@@ -24,20 +21,12 @@ func (w *Workspace) EditFile(ctx context.Context, path, old, replacement string)
 	if err := validateEditText(old, replacement); err != nil {
 		return EditFileOutput{}, err
 	}
-	if !filepath.IsLocal(path) {
-		return EditFileOutput{}, ErrInvalidPath
+	path, err := validateWorkspaceWritePath(path)
+	if err != nil {
+		return EditFileOutput{}, err
 	}
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		if part == ".." || strings.EqualFold(part, ".git") {
-			return EditFileOutput{}, ErrInvalidPath
-		}
-	}
-	path = filepath.Clean(path)
-	if path == "." {
-		return EditFileOutput{}, ErrInvalidPath
-	}
-	w.editMu.Lock()
-	defer w.editMu.Unlock()
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return EditFileOutput{}, err
 	}
@@ -48,16 +37,8 @@ func (w *Workspace) EditFile(ctx context.Context, path, old, replacement string)
 	defer root.Close()
 	// Reject even internal symlinks for writes. This check is not a sandbox
 	// against hostile concurrent directory changes; os.Root enforces containment.
-	current := ""
-	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		current = filepath.Join(current, part)
-		info, err := root.Lstat(current)
-		if err != nil {
-			return EditFileOutput{}, fmt.Errorf("stat edit path: %w", err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return EditFileOutput{}, ErrEditSymlink
-		}
+	if err := rejectWorkspaceSymlinks(root, path); err != nil {
+		return EditFileOutput{}, err
 	}
 	parent, err := root.OpenRoot(filepath.Dir(path))
 	if err != nil {
@@ -92,28 +73,11 @@ func atomicEdit(ctx context.Context, parent *os.Root, name string, original os.F
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return fmt.Errorf("generate temp name: %w", err)
-	}
-	temp := ".hino-edit-" + hex.EncodeToString(random[:])
-	f, err := parent.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	temp, cleanup, err := stageWorkspaceFile(ctx, parent, ".hino-edit-", after, original.Mode().Perm())
 	if err != nil {
-		return fmt.Errorf("create edit temp: %w", err)
+		return err
 	}
-	defer func() { _ = f.Close(); _ = parent.Remove(temp) }()
-	if _, err := f.Write(after); err != nil {
-		return fmt.Errorf("write edit temp: %w", err)
-	}
-	if err := f.Chmod(original.Mode().Perm()); err != nil {
-		return fmt.Errorf("chmod edit temp: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		return fmt.Errorf("sync edit temp: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close edit temp: %w", err)
-	}
+	defer cleanup()
 	// Best-effort conflict detection, not a filesystem compare-and-swap.
 	info, err := parent.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || !os.SameFile(original, info) || info.Mode() != original.Mode() {

@@ -13,7 +13,7 @@ const (
 	ErrEditNotFound    builtinError = "old_string not found; read the current file and retry with exact text"
 	ErrEditAmbiguous   builtinError = "old_string occurs more than once; include more surrounding context and retry"
 	ErrEditNoChange    builtinError = "old_string and new_string are identical"
-	ErrEditSymlink     builtinError = "editing symbolic links or paths through symbolic links is not supported"
+	ErrEditSymlink     builtinError = "writing symbolic links or paths through symbolic links is not supported"
 	ErrEditChanged     builtinError = "file changed during edit; read the current file and retry"
 )
 
