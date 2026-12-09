@@ -35,6 +35,8 @@ func TestRunToolOutcomeUnknown(t *testing.T) {
 		{"unclassified", "", errors.New("response lost"), true},
 		{"read", schema.CapabilityRead, errors.New("response lost"), false},
 		{"invalid arguments", schema.CapabilityWrite, tool.ErrInvalidArguments, false},
+		{"confirmed not applied", schema.CapabilityWrite, errors.Join(tool.ErrToolExecution, tool.ErrToolNotApplied), false},
+		{"cancellation is uncertain", schema.CapabilityWrite, errors.Join(tool.ErrToolNotApplied, context.Canceled), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := tool.NewRegistry()

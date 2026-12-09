@@ -5,13 +5,17 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const maxSourceBytes = 4 * 1024 * 1024
 
-// Workspace is a trusted, immutable root shared by local coding tools.
+// Workspace owns a trusted immutable root path and serializes its own edits.
 // It owns no open file descriptors; each operation opens and closes its root.
-type Workspace struct{ root string }
+type Workspace struct {
+	root   string
+	editMu sync.Mutex
+}
 
 func NewWorkspace(root string) (*Workspace, error) {
 	if strings.TrimSpace(root) == "" {

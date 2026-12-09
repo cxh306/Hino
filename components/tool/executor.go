@@ -283,7 +283,8 @@ func (e *Executor) executeOne(
 		// the handler itself returns an argument error.
 		invalidBeforeExecution := errors.Is(err, ErrInvalidArguments) &&
 			!errors.Is(err, ErrToolExecution) && !errors.Is(err, ErrOutputEncode)
-		result.OutcomeUnknown = task.mayMutate && !invalidBeforeExecution
+		notApplied := errors.Is(err, ErrToolNotApplied) && !errors.Is(err, ErrOutputEncode) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+		result.OutcomeUnknown = task.mayMutate && !invalidBeforeExecution && !notApplied
 		result.Content = buildToolErrorContent(err)
 		return result
 	}

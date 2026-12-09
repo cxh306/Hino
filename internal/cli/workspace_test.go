@@ -86,3 +86,83 @@ func TestWorkspaceConfigRestrictions(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIWorkspaceEditRepair(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	root := t.TempDir()
+	path := filepath.Join(root, "main.go")
+	if err := os.WriteFile(path, []byte("package main\n// old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Messages []struct {
+				Role, Content string
+				ToolCallID    string `json:"tool_call_id"`
+			}
+			Tools []struct{ Function struct{ Name string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		if len(request.Tools) != 3 || request.Tools[0].Function.Name != "edit_file" || request.Tools[1].Function.Name != "read_file" || request.Tools[2].Function.Name != "search_code" {
+			t.Errorf("unexpected tools %+v", request.Tools)
+		}
+		hasResult := func(id, content string) bool {
+			for _, msg := range request.Messages {
+				if msg.Role == "tool" && msg.ToolCallID == id && strings.Contains(msg.Content, content) {
+					return true
+				}
+			}
+			return false
+		}
+		call := func(id, name, args string) {
+			writeCompletion(w, "", "tool_calls", []map[string]any{{"id": id, "type": "function", "function": map[string]any{"name": name, "arguments": args}}})
+		}
+		switch calls.Add(1) {
+		case 1:
+			call("r1", "read_file", `{"path":"main.go"}`)
+		case 2:
+			if !hasResult("r1", "// old") {
+				t.Error("missing initial source")
+			}
+			call("e1", "edit_file", `{"path":"main.go","old_string":"// wrong","new_string":"// new"}`)
+		case 3:
+			if !hasResult("e1", "old_string not found") {
+				t.Error("missing recoverable error")
+			}
+			call("r2", "read_file", `{"path":"main.go"}`)
+		case 4:
+			if !hasResult("r2", "// old") {
+				t.Error("missing refreshed source")
+			}
+			call("e2", "edit_file", `{"path":"main.go","old_string":"// old","new_string":"// new"}`)
+		case 5:
+			if !hasResult("e2", `"replacements":1`) {
+				t.Error("missing edit success")
+			}
+			call("r3", "read_file", `{"path":"main.go"}`)
+		case 6:
+			if !hasResult("r3", "// new") {
+				t.Error("missing verified source")
+			}
+			writeCompletion(w, "edit verified", "stop", nil)
+		default:
+			t.Error("unexpected model call")
+			w.WriteHeader(500)
+		}
+	}))
+	defer server.Close()
+	var stdout, stderr bytes.Buffer
+	err := Run(context.Background(), testCLIArgs(t, server.URL, "--workspace", root, "--permission-mode", "auto", "--max-model-calls", "10", "--max-tool-calls", "10", "change the comment"), &stdout, &stderr)
+	if err != nil || calls.Load() != 6 || !strings.Contains(stdout.String(), "edit verified") {
+		t.Fatalf("calls=%d stdout=%q stderr=%q err=%v", calls.Load(), stdout.String(), stderr.String(), err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "package main\n// new\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+}

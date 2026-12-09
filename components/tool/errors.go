@@ -5,8 +5,11 @@ import "errors"
 var (
 	ErrInvalidArguments = errors.New("invalid tool arguments")
 	ErrToolExecution    = errors.New("tool execution failed")
-	ErrOutputEncode     = errors.New("tool output encode failed")
-	ErrInvalidConfig    = errors.New("invalid tool config")
+	// ErrToolNotApplied is a trusted tool contract: the intended mutation was
+	// definitely not committed. Never use it for timeouts or uncertain outcomes.
+	ErrToolNotApplied = errors.New("tool mutation not applied")
+	ErrOutputEncode   = errors.New("tool output encode failed")
+	ErrInvalidConfig  = errors.New("invalid tool config")
 
 	ErrNilTool       = errors.New("tool cannot be nil")
 	ErrDuplicateTool = errors.New("duplicate tool name")
