@@ -3,7 +3,7 @@
 | Commit | 内容 |
 |---|---|
 | 63 | [Workspace & ReadFile](63-workspace-read-file.md)（纯行范围测试已通过，集成测试待验证） |
-| 64 | SearchCode |
+| 64 | [SearchCode](64-search-code.md)（独立搜索核心测试已通过，集成测试待验证） |
 | 65 | EditFile |
 | 66 | WriteFile |
 | 67 | RunCommand |

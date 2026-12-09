@@ -60,6 +60,15 @@ func readBoundedFile(
 		return nil, fmt.Errorf("open root: %w", err)
 	}
 	defer dir.Close()
+	return readBoundedRootFile(ctx, dir, path, maxBytes)
+}
+
+// readBoundedRootFile shares an already-open root with multi-file readers.
+// Callers must provide a local path and a positive byte limit.
+func readBoundedRootFile(ctx context.Context, dir *os.Root, path string, maxBytes int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	// 提前拒绝目录、FIFO 和其他特殊文件。
 	info, err := dir.Stat(path)
