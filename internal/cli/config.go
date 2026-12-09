@@ -41,6 +41,7 @@ type Config struct {
 	ConfigRoot    string
 	LogRoot       string
 	WorkspaceRoot string
+	EnableGoTest  bool
 
 	ContextWindow      int
 	MaxOutputTokens    int
@@ -138,7 +139,8 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 		"allowed log directory",
 	)
 
-	fs.StringVar(&config.WorkspaceRoot, "workspace", "", "enable source-reading mode in this directory; replaces diagnostic tools")
+	fs.StringVar(&config.WorkspaceRoot, "workspace", "", "enable coding tools in this directory; replaces diagnostic tools")
+	fs.BoolVar(&config.EnableGoTest, "enable-go-test", false, "allow executing Go tests in a trusted workspace (not sandboxed)")
 
 	fs.IntVar(
 		&config.ContextWindow,
@@ -226,6 +228,9 @@ func parseConfigFor(args []string, output io.Writer, chat bool) (Config, error) 
 func (c Config) Validate() error { return c.validate(false) }
 
 func (c Config) validate(chat bool) error {
+	if c.EnableGoTest && c.WorkspaceRoot == "" {
+		return errors.New("--enable-go-test requires --workspace")
+	}
 	if c.WorkspaceRoot != "" {
 		if strings.TrimSpace(c.WorkspaceRoot) == "" {
 			return errors.New("workspace cannot be blank")

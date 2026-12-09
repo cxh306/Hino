@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -78,7 +79,7 @@ func TestCLIWorkspaceSearchAndRead(t *testing.T) {
 }
 
 func TestWorkspaceConfigRestrictions(t *testing.T) {
-	for _, flags := range [][]string{{"--workspace", " "}, {"--workspace", ".", "--checkpoint-file", "checkpoint.json"}, {"--workspace", ".", "--mcp-endpoint", "http://127.0.0.1:9999", "--mcp-tools", "example"}} {
+	for _, flags := range [][]string{{"--enable-go-test"}, {"--workspace", " "}, {"--workspace", ".", "--checkpoint-file", "checkpoint.json"}, {"--workspace", ".", "--mcp-endpoint", "http://127.0.0.1:9999", "--mcp-tools", "example"}} {
 		args := append([]string{"--model", "test"}, flags...)
 		args = append(args, "inspect")
 		if _, err := ParseConfig(args); err == nil {
@@ -225,5 +226,92 @@ func TestCLIWorkspaceWriteAndVerify(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(root, "new.go"))
 	if err != nil || string(b) != "package demo\n" {
 		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestCLIWorkspaceRunCommand(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("Go unavailable")
+	}
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	for _, tc := range []struct {
+		name, mode      string
+		enable, visible bool
+	}{
+		{"default disabled", "auto", false, false},
+		{"readonly", "readonly", true, false},
+		{"enabled", "auto", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			// An isolated, deliberately invalid package must produce a normal nonzero exit.
+			if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module demo\n\ngo 1.20\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "broken.go"), []byte("package demo\nfunc broken(\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct {
+					Messages []struct {
+						Role, Content string
+						ToolCallID    string `json:"tool_call_id"`
+					}
+					Tools []struct{ Function struct{ Name string } }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Error(err)
+					w.WriteHeader(400)
+					return
+				}
+				visible := false
+				for _, info := range request.Tools {
+					if info.Function.Name == "run_command" {
+						visible = true
+					}
+				}
+				if visible != tc.visible {
+					t.Errorf("run_command visibility = %v want %v", visible, tc.visible)
+				}
+				switch calls.Add(1) {
+				case 1:
+					if !tc.visible {
+						writeCompletion(w, "command unavailable", "stop", nil)
+						return
+					}
+					writeCompletion(w, "", "tool_calls", []map[string]any{{"id": "cmd1", "type": "function", "function": map[string]any{"name": "run_command", "arguments": `{"command":"go test ./..."}`}}})
+				case 2:
+					found := false
+					for _, m := range request.Messages {
+						if m.Role == "tool" && m.ToolCallID == "cmd1" && strings.Contains(m.Content, `"passed":false`) && strings.Contains(m.Content, `"exit_code":1`) {
+							found = true
+						}
+					}
+					if !found {
+						t.Error("missing normal nonzero command result")
+					}
+					writeCompletion(w, "tests failed", "stop", nil)
+				default:
+					t.Error("unexpected model invocation")
+					w.WriteHeader(500)
+				}
+			}))
+			defer server.Close()
+			args := []string{"--workspace", root, "--permission-mode", tc.mode, "--timeout", "30s"}
+			if tc.enable {
+				args = append(args, "--enable-go-test")
+			}
+			args = append(args, "run tests")
+			var stdout, stderr bytes.Buffer
+			err := Run(context.Background(), testCLIArgs(t, server.URL, args...), &stdout, &stderr)
+			wantCalls, wantText := int32(1), "command unavailable"
+			if tc.visible {
+				wantCalls, wantText = 2, "tests failed"
+			}
+			if err != nil || calls.Load() != wantCalls || !strings.Contains(stdout.String(), wantText) {
+				t.Fatalf("calls=%d stdout=%q stderr=%q err=%v", calls.Load(), stdout.String(), stderr.String(), err)
+			}
+		})
 	}
 }

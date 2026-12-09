@@ -6,7 +6,7 @@
 | 64 | [SearchCode](64-search-code.md)（独立搜索核心测试已通过，集成测试待验证） |
 | 65 | [EditFile](65-edit-file.md)（独立文本替换测试已通过，集成测试待验证） |
 | 66 | [WriteFile](66-write-file.md)（独立发布核心测试已通过，集成测试待验证） |
-| 67 | RunCommand |
+| 67 | [RunCommand](67-run-command.md)（独立命令核心测试已通过，集成测试待验证） |
 | 68 | Coding Agent Runtime |
 | 69 | Coding Agent Evaluation |
 | 70 | V1.0 Release |
