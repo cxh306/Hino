@@ -212,7 +212,6 @@ func TestWireChunksUsage(t *testing.T) {
 	}
 }
 
-// 非法 Arguments 应交给 GenericTool 处理。
 func TestWireChunksInvalidArguments(t *testing.T) {
 	fixture := &wireFixture{}
 

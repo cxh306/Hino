@@ -15,16 +15,8 @@ type bindingModel struct {
 }
 
 var (
-	_ ChatModel            = (*bindingModel)(nil)
 	_ ToolCallingChatModel = (*bindingModel)(nil)
 )
-
-func (m *bindingModel) BindTools(
-	tools []*schema.ToolInfo,
-) error {
-	m.tools = slices.Clone(tools)
-	return nil
-}
 
 func (m *bindingModel) WithTools(
 	tools []*schema.ToolInfo,
@@ -279,41 +271,6 @@ func TestWithToolChoiceOptionUnset(t *testing.T) {
 		got.AllowedToolNames != nil {
 		t.Fatal("unexpected tool choice defaults")
 	}
-}
-
-func TestToolBindingLegacyMutation(t *testing.T) {
-	base := newBindingModel(testTool("search"))
-
-	err := base.BindTools([]*schema.ToolInfo{
-		testTool("calc"),
-	})
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	assertToolNames(t, base, []string{"calc"})
-}
-
-func TestToolBindingLegacyNonAtomic(t *testing.T) {
-	base := newBindingModel()
-
-	// Agent A binds its tools.
-	if err := base.BindTools(
-		[]*schema.ToolInfo{testTool("search")},
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	// Agent B binds before Agent A generates.
-	if err := base.BindTools(
-		[]*schema.ToolInfo{testTool("calc")},
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	// Agent A would now receive B's tool configuration.
-	assertToolNames(t, base, []string{"calc"})
 }
 
 func TestToolBindingDerivedIsolation(t *testing.T) {
