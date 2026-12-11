@@ -3,6 +3,7 @@ package schema
 import (
 	"fmt"
 	"hino/internal"
+	"io"
 	"maps"
 	"sort"
 	"strings"
@@ -392,4 +393,25 @@ func mergeTokenUsage(dst, src *TokenUsage) {
 	dst.ReasoningTokens = max(
 		dst.ReasoningTokens, src.ReasoningTokens,
 	)
+}
+
+func ConcatMessageStream(
+	sr *StreamReader[*Message],
+) (*Message, error) {
+	defer sr.Close()
+	var msgs []*Message
+	for {
+		msg, err := sr.Recv()
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		msgs = append(msgs, msg)
+	}
+
+	return ConcatMessages(msgs)
 }

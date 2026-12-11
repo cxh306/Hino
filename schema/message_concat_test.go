@@ -608,3 +608,222 @@ func TestConcatMessageArrayRegistry(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestConcatMessageStream(t *testing.T) {
+	reader, writer := Pipe[*Message](3)
+
+	writer.Send(&Message{
+		Role:    Assistant,
+		Content: "Hello",
+	}, nil)
+
+	writer.Send(&Message{
+		Content: " World",
+	}, nil)
+
+	writer.Send(&Message{
+		ResponseMeta: &ResponseMeta{
+			FinishReason: "stop",
+			Usage: &TokenUsage{
+				OutputTokens: 2,
+			},
+		},
+	}, nil)
+
+	writer.Close()
+
+	got, err := ConcatMessageStream(reader)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Role != Assistant ||
+		got.Content != "Hello World" {
+		t.Fatalf("got %+v", got)
+	}
+
+	if got.ResponseMeta == nil ||
+		got.ResponseMeta.FinishReason != "stop" ||
+		got.ResponseMeta.Usage == nil ||
+		got.ResponseMeta.Usage.OutputTokens != 2 {
+		t.Fatal("incorrect response metadata")
+	}
+
+	select {
+	case <-reader.st.closed:
+	default:
+		t.Fatal("reader was not closed")
+	}
+}
+
+func TestConcatMessageStreamEmpty(t *testing.T) {
+	reader, writer := Pipe[*Message](0)
+	writer.Close()
+
+	got, err := ConcatMessageStream(reader)
+
+	if err != nil ||
+		!reflect.DeepEqual(got, &Message{}) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	select {
+	case <-reader.st.closed:
+	default:
+		t.Fatal("reader was not closed")
+	}
+}
+
+func TestConcatMessageStreamSingle(t *testing.T) {
+	original := &Message{
+		Role:    Assistant,
+		Content: "Hello",
+	}
+
+	reader := StreamReaderFromArray(
+		[]*Message{original},
+	)
+
+	got, err := ConcatMessageStream(reader)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got, original) {
+		t.Fatalf("got %+v", got)
+	}
+
+	if got == original {
+		t.Fatal("expected concatenated message")
+	}
+}
+
+func TestConcatMessageStreamReadError(t *testing.T) {
+	reader, writer := Pipe[*Message](3)
+
+	expected := errors.New("upstream failed")
+
+	writer.Send(&Message{
+		Content: "partial",
+	}, nil)
+
+	writer.Send(nil, expected)
+
+	writer.Send(&Message{
+		Content: "unread",
+	}, nil)
+
+	writer.Close()
+
+	got, err := ConcatMessageStream(reader)
+
+	if got != nil || err != expected {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	select {
+	case <-reader.st.closed:
+	default:
+		t.Fatal("reader was not closed after error")
+	}
+
+	if len(reader.st.items) != 1 {
+		t.Fatal("reader continued after upstream error")
+	}
+}
+
+func TestConcatMessageStreamConcatError(t *testing.T) {
+	reader, writer := Pipe[*Message](2)
+
+	writer.Send(&Message{
+		Role: User,
+	}, nil)
+
+	writer.Send(&Message{
+		Role: Assistant,
+	}, nil)
+
+	writer.Close()
+
+	got, err := ConcatMessageStream(reader)
+
+	if got != nil || err == nil {
+		t.Fatal("expected identity conflict")
+	}
+
+	select {
+	case <-reader.st.closed:
+	default:
+		t.Fatal("reader was not closed after concat error")
+	}
+}
+
+func TestConcatMessageStreamNilChunk(t *testing.T) {
+	reader := StreamReaderFromArray(
+		[]*Message{
+			{Content: "A"},
+			nil,
+		},
+	)
+
+	got, err := ConcatMessageStream(reader)
+
+	if got != nil || err == nil {
+		t.Fatal("expected nil chunk error")
+	}
+}
+
+func TestConcatMessageStreamNamedSourceEOF(t *testing.T) {
+	source := StreamReaderFromArray(
+		[]*Message{
+			{Content: "A"},
+		},
+	)
+
+	reader := MergeNamedStreamReaders(
+		map[string]*StreamReader[*Message]{
+			"model": source,
+		},
+	)
+
+	got, err := ConcatMessageStream(reader)
+
+	if got != nil {
+		t.Fatal("unexpected successful concat")
+	}
+
+	name, ok := GetSourceName(err)
+
+	if !ok || name != "model" {
+		t.Fatalf("expected SourceEOF, got %v", err)
+	}
+}
+
+func TestConcatMessageStreamConcurrentProducer(t *testing.T) {
+	reader, writer := Pipe[*Message](0)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		defer writer.Close()
+
+		for _, text := range []string{"A", "B", "C"} {
+			if writer.Send(&Message{
+				Content: text,
+			}, nil) {
+				return
+			}
+		}
+	}()
+
+	got, err := ConcatMessageStream(reader)
+
+	<-done
+
+	if err != nil || got.Content != "ABC" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
