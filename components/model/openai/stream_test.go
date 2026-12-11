@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -373,7 +374,7 @@ func TestDecodeStreamToolCall(t *testing.T) {
 		Arguments: `{"port":8090}`,
 	}
 
-	if response.Message.ToolCalls[0] != want {
+	if !reflect.DeepEqual(response.Message.ToolCalls[0], want) {
 		t.Fatalf(
 			"unexpected tool call: %+v",
 			response.Message.ToolCalls[0],
