@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"sort"
@@ -11,23 +12,39 @@ import (
 
 type Registry struct {
 	mu    sync.RWMutex
-	tools map[string]Tool
+	tools map[string]InvokableTool
 }
 
 func NewRegistry() *Registry {
 	return &Registry{
-		tools: make(map[string]Tool),
+		tools: make(map[string]InvokableTool),
 	}
 }
 
-// Register 注册工具，不允许重复名称。
-func (r *Registry) Register(t Tool) error {
+func (r *Registry) Register(
+	ctx context.Context,
+	t InvokableTool,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if isNilTool(t) {
 		return ErrNilTool
 	}
 
-	// 在加锁前调用外部工具方法。
-	info := t.Info()
+	info, err := t.Info(ctx)
+
+	if err != nil {
+		return fmt.Errorf("get tool info: %w", err)
+	}
+
+	if info == nil {
+		return fmt.Errorf(
+			"%w: nil tool info",
+			ErrInvalidConfig,
+		)
+	}
 
 	if !toolNamePattern.MatchString(info.Name) {
 		return fmt.Errorf(
@@ -40,7 +57,6 @@ func (r *Registry) Register(t Tool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	// 检查重复名称与写入必须在同一个临界区。
 	if _, exists := r.tools[info.Name]; exists {
 		return fmt.Errorf(
 			"%w: %s",
@@ -49,9 +65,8 @@ func (r *Registry) Register(t Tool) error {
 		)
 	}
 
-	// 同时支持 Registry 的零值使用。
 	if r.tools == nil {
-		r.tools = make(map[string]Tool)
+		r.tools = make(map[string]InvokableTool)
 	}
 
 	r.tools[info.Name] = t
@@ -59,8 +74,9 @@ func (r *Registry) Register(t Tool) error {
 	return nil
 }
 
-// Get 根据名称查找工具。
-func (r *Registry) Get(name string) (Tool, bool) {
+func (r *Registry) Get(
+	name string,
+) (InvokableTool, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -69,7 +85,6 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return t, ok
 }
 
-// Len 返回已注册工具数量。
 func (r *Registry) Len() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -77,30 +92,52 @@ func (r *Registry) Len() int {
 	return len(r.tools)
 }
 
-// Infos 返回按名称排序的工具定义快照。
-func (r *Registry) Infos() []schema.ToolInfo {
+func (r *Registry) Infos(
+	ctx context.Context,
+) ([]schema.ToolInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	tools := r.snapshot()
 
-	infos := make([]schema.ToolInfo, 0, len(tools))
+	infos := make(
+		[]schema.ToolInfo, 0, len(tools),
+	)
 
-	// 不持有 Registry 的锁调用 Tool.Info。
 	for _, t := range tools {
-		infos = append(infos, t.Info().Clone())
+		info, err := t.Info(ctx)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"get tool info: %w", err,
+			)
+		}
+
+		if info == nil {
+			return nil, fmt.Errorf(
+				"%w: nil tool info",
+				ErrInvalidConfig,
+			)
+		}
+
+		infos = append(infos, info.Clone())
 	}
 
 	sort.Slice(infos, func(i, j int) bool {
 		return infos[i].Name < infos[j].Name
 	})
 
-	return infos
+	return infos, nil
 }
 
-// snapshot 复制当前已注册的工具集合。
-func (r *Registry) snapshot() []Tool {
+func (r *Registry) snapshot() []InvokableTool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	tools := make([]Tool, 0, len(r.tools))
+	tools := make(
+		[]InvokableTool, 0, len(r.tools),
+	)
 
 	for _, t := range r.tools {
 		tools = append(tools, t)
@@ -109,8 +146,7 @@ func (r *Registry) snapshot() []Tool {
 	return tools
 }
 
-// isNilTool 同时检查普通 nil 和 typed nil。
-func isNilTool(t Tool) bool {
+func isNilTool(t BaseTool) bool {
 	if t == nil {
 		return true
 	}

@@ -1,11 +1,11 @@
 package ollama
 
 import (
+	"hino/schema"
 	"time"
 
 	"hino/components/model"
 	"hino/components/model/openai"
-	"hino/schema"
 )
 
 type Config struct {

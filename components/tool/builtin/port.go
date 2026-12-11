@@ -31,7 +31,7 @@ type QueryPortOutput struct {
 
 func NewQueryPortTool(
 	registry *structured.SchemaRegistry,
-) (tool.Tool, error) {
+) (tool.InvokableTool, error) {
 	return tool.NewGenericTool(
 		registry,
 		tool.Config{

@@ -27,7 +27,7 @@ func TestReadConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := configTool.Execute(
+	raw, err := configTool.InvokableRun(
 		context.Background(),
 		`{"path":"server.yaml"}`,
 	)
@@ -65,7 +65,7 @@ func TestReadConfigTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = configTool.Execute(
+	_, err = configTool.InvokableRun(
 		context.Background(),
 		`{"path":"large.yaml"}`,
 	)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 
 	"hino/components/model"
@@ -53,10 +54,11 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 	registry := tool.NewRegistry()
 
 	for _, t := range tools {
-		if err := registry.Register(t); err != nil {
+		if err := registry.Register(
+			context.Background(), t,
+		); err != nil {
 			return nil, fmt.Errorf(
-				"register tool: %w",
-				err,
+				"register tool: %w", err,
 			)
 		}
 	}

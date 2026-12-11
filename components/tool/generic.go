@@ -36,7 +36,7 @@ type GenericTool[I, O any] struct {
 }
 
 // 编译期检查 GenericTool 是否实现 Tool 接口。
-var _ Tool = (*GenericTool[struct{}, struct{}])(nil)
+var _ InvokableTool = (*GenericTool[struct{}, struct{}])(nil)
 
 func NewGenericTool[I, O any](
 	registry *structured.SchemaRegistry,
@@ -119,13 +119,22 @@ func NewGenericTool[I, O any](
 	}, nil
 }
 
-func (t *GenericTool[I, O]) Info() schema.ToolInfo {
-	return t.info.Clone()
+func (t *GenericTool[I, O]) Info(
+	ctx context.Context,
+) (*schema.ToolInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	info := t.info.Clone()
+
+	return &info, nil
 }
 
-func (t *GenericTool[I, O]) Execute(
+func (t *GenericTool[I, O]) InvokableRun(
 	ctx context.Context,
-	arguments string,
+	argumentsInJSON string,
+	opts ...Option,
 ) (string, error) {
 
 	// 1. 检查 Context。
@@ -135,7 +144,7 @@ func (t *GenericTool[I, O]) Execute(
 
 	// 2. 解析并校验输入参数。
 	input, err := structured.ParseOutput[I](
-		arguments,
+		argumentsInJSON,
 		t.compiled,
 	)
 	if err != nil {

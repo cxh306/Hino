@@ -117,7 +117,7 @@ func newPortRegistry(
 		t.Fatal(err)
 	}
 
-	if err := registry.Register(portTool); err != nil {
+	if err := registry.Register(context.Background(), portTool); err != nil {
 		t.Fatal(err)
 	}
 

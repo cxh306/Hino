@@ -44,11 +44,15 @@ func TestCreatePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	toolInfos, err := registry.Infos(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan, err := agent.createPlan(
 		context.Background(),
 		state,
 		"Diagnose server startup failure",
-		registry.Infos(),
+		toolInfos,
 		PhasePlanning,
 	)
 	if err != nil {

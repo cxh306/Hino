@@ -25,7 +25,7 @@ type Executor struct {
 
 type executionTask struct {
 	call         schema.ToolCall
-	tool         Tool
+	tool         InvokableTool
 	parallelSafe bool
 }
 
@@ -99,7 +99,22 @@ func (e *Executor) Execute(
 			continue
 		}
 
-		info := t.Info()
+		info, err := t.Info(ctx)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"get tool %q info: %w",
+				call.Function.Name, err,
+			)
+		}
+
+		if info == nil {
+			return nil, fmt.Errorf(
+				"%w: nil tool info for %q",
+				ErrInvalidConfig,
+				call.Function.Name,
+			)
+		}
 
 		tasks[i].tool = t
 		tasks[i].parallelSafe = info.ParallelSafe
@@ -203,7 +218,7 @@ func (e *Executor) executeOne(
 	)
 	defer cancel()
 
-	output, err := task.tool.Execute(
+	output, err := task.tool.InvokableRun(
 		toolCtx,
 		task.call.Function.Arguments,
 	)

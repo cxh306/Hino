@@ -19,7 +19,7 @@ type ReadConfigOutput struct {
 func NewReadConfigTool(
 	registry *structured.SchemaRegistry,
 	root string,
-) (tool.Tool, error) {
+) (tool.InvokableTool, error) {
 	absRoot, err := validateRoot(root)
 	if err != nil {
 		return nil, err

@@ -56,7 +56,7 @@ func newAddTool(
 func TestGenericToolInfo(t *testing.T) {
 	tool := newAddTool(t, addHandler)
 
-	info := tool.Info()
+	info, _ := tool.Info(context.Background())
 
 	if info.Name != "add" {
 		t.Fatalf("unexpected name: %s", info.Name)
@@ -70,7 +70,7 @@ func TestGenericToolInfo(t *testing.T) {
 		t.Fatal("expected parallel safe")
 	}
 
-	if !json.Valid(toolSchemaJSON(t, info)) {
+	if !json.Valid(toolSchemaJSON(t, *info)) {
 		t.Fatal("invalid parameters schema")
 	}
 
@@ -79,7 +79,7 @@ func TestGenericToolInfo(t *testing.T) {
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
 
-	if err := json.Unmarshal(toolSchemaJSON(t, info), &doc); err != nil {
+	if err := json.Unmarshal(toolSchemaJSON(t, *info), &doc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,7 +98,7 @@ func TestGenericToolInfo(t *testing.T) {
 func TestGenericToolExecute(t *testing.T) {
 	tool := newAddTool(t, addHandler)
 
-	got, err := tool.Execute(
+	got, err := tool.InvokableRun(
 		context.Background(),
 		`{"a":10,"b":20}`,
 	)
@@ -175,7 +175,7 @@ func TestGenericToolInvalidArguments(t *testing.T) {
 				},
 			)
 
-			got, err := tool.Execute(
+			got, err := tool.InvokableRun(
 				context.Background(),
 				tt.args,
 			)
@@ -216,7 +216,7 @@ func TestGenericToolHandlerError(t *testing.T) {
 		},
 	)
 
-	got, err := tool.Execute(
+	got, err := tool.InvokableRun(
 		context.Background(),
 		`{"a":10,"b":20}`,
 	)
@@ -256,7 +256,7 @@ func TestGenericToolEncodeError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := tool.Execute(
+	got, err := tool.InvokableRun(
 		context.Background(),
 		`{"a":10,"b":20}`,
 	)
@@ -294,7 +294,7 @@ func TestGenericToolCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := tool.Execute(
+	_, err := tool.InvokableRun(
 		ctx,
 		`{"a":10,"b":20}`,
 	)
@@ -327,7 +327,7 @@ func TestGenericToolCanceledDuringExecution(t *testing.T) {
 		},
 	)
 
-	_, err := tool.Execute(
+	_, err := tool.InvokableRun(
 		ctx,
 		`{"a":10,"b":20}`,
 	)
@@ -341,16 +341,16 @@ func TestGenericToolCanceledDuringExecution(t *testing.T) {
 func TestGenericToolInfoIsolation(t *testing.T) {
 	tool := newAddTool(t, addHandler)
 
-	info1 := tool.Info()
+	info1, _ := tool.Info(context.Background())
 
-	expected := toolSchemaJSON(t, info1)
+	expected := toolSchemaJSON(t, *info1)
 
 	info1.Name = "modified"
 	info1.Desc = "modified"
 	info1.ParallelSafe = false
 	info1.ParamsOneOf = schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{"changed": {Type: schema.String}})
 
-	info2 := tool.Info()
+	info2, _ := tool.Info(context.Background())
 
 	if info2.Name != "add" {
 		t.Fatal("tool name was modified")
@@ -364,11 +364,11 @@ func TestGenericToolInfoIsolation(t *testing.T) {
 		t.Fatal("parallel safe was modified")
 	}
 
-	if !bytes.Equal(toolSchemaJSON(t, info2), expected) {
+	if !bytes.Equal(toolSchemaJSON(t, *info2), expected) {
 		t.Fatal("parameters schema was modified")
 	}
 
-	if !json.Valid(toolSchemaJSON(t, info2)) {
+	if !json.Valid(toolSchemaJSON(t, *info2)) {
 		t.Fatal("parameters schema is invalid")
 	}
 }

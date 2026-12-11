@@ -17,14 +17,11 @@ type registryMockTool struct {
 	info schema.ToolInfo
 }
 
-func (t *registryMockTool) Info() schema.ToolInfo {
-	return t.info
+func (t *registryMockTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
+	return &t.info, nil
 }
 
-func (t *registryMockTool) Execute(
-	ctx context.Context,
-	arguments string,
-) (string, error) {
+func (t *registryMockTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...Option) (string, error) {
 	return `{"success":true}`, nil
 }
 
@@ -43,7 +40,7 @@ func newRegistryMockTool(name string) *registryMockTool {
 func TestRegistryRegister(t *testing.T) {
 	registry := NewRegistry()
 
-	err := registry.Register(
+	err := registry.Register(context.Background(),
 		newRegistryMockTool("query_port"),
 	)
 	if err != nil {
@@ -61,7 +58,7 @@ func TestRegistryGet(t *testing.T) {
 
 	expected := newRegistryMockTool("query_port")
 
-	if err := registry.Register(expected); err != nil {
+	if err := registry.Register(context.Background(), expected); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,11 +91,11 @@ func TestRegistryDuplicate(t *testing.T) {
 	first := newRegistryMockTool("query_port")
 	second := newRegistryMockTool("query_port")
 
-	if err := registry.Register(first); err != nil {
+	if err := registry.Register(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
 
-	err := registry.Register(second)
+	err := registry.Register(context.Background(), second)
 
 	if !errors.Is(err, ErrDuplicateTool) {
 		t.Fatalf("unexpected error: %v", err)
@@ -123,7 +120,7 @@ func TestRegistryNilTool(t *testing.T) {
 
 	tests := []struct {
 		name string
-		tool Tool
+		tool InvokableTool
 	}{
 		{"nil", nil},
 		{"typed_nil", typedNil},
@@ -131,7 +128,7 @@ func TestRegistryNilTool(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := registry.Register(tt.tool)
+			err := registry.Register(context.Background(), tt.tool)
 
 			if !errors.Is(err, ErrNilTool) {
 				t.Fatalf("unexpected error: %v", err)
@@ -156,6 +153,7 @@ func TestRegistryInvalidName(t *testing.T) {
 
 	for _, name := range names {
 		err := registry.Register(
+			context.Background(),
 			newRegistryMockTool(name),
 		)
 
@@ -175,17 +173,17 @@ func TestRegistryInfos(t *testing.T) {
 
 	tool := newRegistryMockTool("query_port")
 
-	if err := registry.Register(tool); err != nil {
+	if err := registry.Register(context.Background(), tool); err != nil {
 		t.Fatal(err)
 	}
 
-	infos := registry.Infos()
+	infos, _ := registry.Infos(context.Background())
 
 	if len(infos) != 1 {
 		t.Fatalf("infos length=%d, want 1", len(infos))
 	}
-
-	if !reflect.DeepEqual(infos[0], tool.Info()) {
+	q, _ := tool.Info(context.Background())
+	if !reflect.DeepEqual(infos[0], *q) {
 		t.Fatalf("unexpected info: %+v", infos[0])
 	}
 }
@@ -201,7 +199,7 @@ func TestRegistryInfosOrder(t *testing.T) {
 	}
 
 	for _, name := range names {
-		if err := registry.Register(
+		if err := registry.Register(context.Background(),
 			newRegistryMockTool(name),
 		); err != nil {
 			t.Fatal(err)
@@ -215,7 +213,7 @@ func TestRegistryInfosOrder(t *testing.T) {
 	}
 
 	for i := 0; i < 100; i++ {
-		infos := registry.Infos()
+		infos, _ := registry.Infos(context.Background())
 
 		got := make([]string, 0, len(infos))
 
@@ -235,18 +233,18 @@ func TestRegistryInfosIsolation(t *testing.T) {
 
 	tool := newRegistryMockTool("query_port")
 
-	if err := registry.Register(tool); err != nil {
+	if err := registry.Register(context.Background(), tool); err != nil {
 		t.Fatal(err)
 	}
+	q, _ := tool.Info(context.Background())
+	expected := toolSchemaJSON(t, *q)
 
-	expected := toolSchemaJSON(t, tool.Info())
-
-	infos := registry.Infos()
+	infos, _ := registry.Infos(context.Background())
 
 	infos[0].Name = "modified"
 	infos[0].ParamsOneOf = schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{"changed": {Type: schema.String}})
 
-	again := registry.Infos()
+	again, _ := registry.Infos(context.Background())
 
 	if again[0].Name != "query_port" {
 		t.Fatal("tool name was modified")
@@ -255,8 +253,8 @@ func TestRegistryInfosIsolation(t *testing.T) {
 	if !bytes.Equal(toolSchemaJSON(t, again[0]), expected) {
 		t.Fatal("tool parameters were modified")
 	}
-
-	if !bytes.Equal(toolSchemaJSON(t, tool.Info()), expected) {
+	q, _ = tool.Info(context.Background())
+	if !bytes.Equal(toolSchemaJSON(t, *q), expected) {
 		t.Fatal("original tool was modified")
 	}
 }
@@ -281,7 +279,7 @@ func TestRegistryConcurrent(t *testing.T) {
 
 			name := fmt.Sprintf("tool_%d", index)
 
-			err := registry.Register(
+			err := registry.Register(context.Background(),
 				newRegistryMockTool(name),
 			)
 			if err != nil {
@@ -290,13 +288,13 @@ func TestRegistryConcurrent(t *testing.T) {
 			}
 
 			got, ok := registry.Get(name)
-
-			if !ok || got.Info().Name != name {
+			p, _ := got.Info(context.Background())
+			if !ok || p.Name != name {
 				t.Errorf("tool %s not found", name)
 			}
 
 			// 与其他 Goroutine 的 Register 并发执行。
-			registry.Infos()
+			registry.Infos(context.Background())
 			registry.Len()
 
 		}(i)
@@ -312,8 +310,8 @@ func TestRegistryConcurrent(t *testing.T) {
 			workers,
 		)
 	}
-
-	if len(registry.Infos()) != workers {
+	q, _ := registry.Infos(context.Background())
+	if len(q) != workers {
 		t.Fatal("unexpected number of tool definitions")
 	}
 }
@@ -340,7 +338,7 @@ func TestRegistryConcurrentDuplicate(t *testing.T) {
 
 			<-start
 
-			err := registry.Register(
+			err := registry.Register(context.Background(),
 				newRegistryMockTool("query_port"),
 			)
 
@@ -385,7 +383,7 @@ func TestRegistryZeroValue(t *testing.T) {
 		t.Fatal("expected empty registry")
 	}
 
-	err := registry.Register(
+	err := registry.Register(context.Background(),
 		newRegistryMockTool("query_port"),
 	)
 	if err != nil {

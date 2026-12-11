@@ -44,7 +44,7 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 	registry := tool.NewRegistry()
 
 	for _, t2 := range tools {
-		if err := registry.Register(t2); err != nil {
+		if err := registry.Register(context.Background(), t2); err != nil {
 			t.Fatal(err)
 		}
 	}

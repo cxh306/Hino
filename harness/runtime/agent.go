@@ -104,10 +104,14 @@ func (a *Agent) run(
 		return finishRun(ctx, state, "", err)
 	}
 
+	toolInfos, err := a.registry.Infos(ctx)
+	if err != nil {
+		return finishRun(ctx, state, "", err)
+	}
 	answer, err := a.runUntilStop(
 		ctx,
 		state,
-		a.registry.Infos(),
+		toolInfos,
 		PhaseReAct,
 	)
 

@@ -22,7 +22,7 @@ type ReadLogOutput struct {
 func NewReadLogTool(
 	registry *structured.SchemaRegistry,
 	root string,
-) (tool.Tool, error) {
+) (tool.InvokableTool, error) {
 	absRoot, err := validateRoot(root)
 	if err != nil {
 		return nil, err

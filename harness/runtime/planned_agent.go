@@ -34,8 +34,6 @@ func (a *Agent) runPlanned(
 
 	state.emitter = emitter
 
-	toolInfos := a.registry.Infos()
-
 	finish := func(
 		answer string,
 		runErr error,
@@ -57,7 +55,11 @@ func (a *Agent) runPlanned(
 	}); err != nil {
 		return finish("", err)
 	}
+	toolInfos, err := a.registry.Infos(ctx)
 
+	if err != nil {
+		return finish("", err)
+	}
 	// 2. 生成初始计划。
 	plan, err := a.createPlan(
 		ctx,

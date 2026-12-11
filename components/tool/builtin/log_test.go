@@ -61,7 +61,7 @@ func TestReadLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := logTool.Execute(
+	raw, err := logTool.InvokableRun(
 		context.Background(),
 		`{"path":"server.log","lines":2}`,
 	)
@@ -100,7 +100,7 @@ func TestReadLogTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = logTool.Execute(
+	_, err = logTool.InvokableRun(
 		context.Background(),
 		`{"path":"large.log","lines":1}`,
 	)
@@ -128,7 +128,7 @@ func TestReadLogOutputTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = logTool.Execute(
+	_, err = logTool.InvokableRun(
 		context.Background(),
 		`{"path":"server.log","lines":1}`,
 	)

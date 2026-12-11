@@ -15,7 +15,7 @@ type Config struct {
 func NewTools(
 	registry *structured.SchemaRegistry,
 	config Config,
-) ([]tool.Tool, error) {
+) ([]tool.InvokableTool, error) {
 	if registry == nil {
 		return nil, fmt.Errorf("schema registry is required")
 	}
@@ -41,7 +41,7 @@ func NewTools(
 		return nil, fmt.Errorf("create read_log: %w", err)
 	}
 
-	return []tool.Tool{
+	return []tool.InvokableTool{
 		portTool,
 		configTool,
 		logTool,

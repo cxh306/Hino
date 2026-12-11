@@ -19,15 +19,13 @@ type executorMockTool struct {
 	execute func(context.Context, string) (string, error)
 }
 
-func (t *executorMockTool) Info() schema.ToolInfo {
-	return t.info.Clone()
+func (t *executorMockTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
+	q := t.info.Clone()
+	return &q, nil
 }
 
-func (t *executorMockTool) Execute(
-	ctx context.Context,
-	arguments string,
-) (string, error) {
-	return t.execute(ctx, arguments)
+func (t *executorMockTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...Option) (string, error) {
+	return t.execute(ctx, argumentsInJSON)
 }
 
 func newExecutorMockTool(
@@ -49,14 +47,14 @@ func newExecutorMockTool(
 func newTestExecutor(
 	t *testing.T,
 	config ExecutorConfig,
-	tools ...Tool,
+	tools ...InvokableTool,
 ) *Executor {
 	t.Helper()
 
 	registry := NewRegistry()
 
 	for _, tool := range tools {
-		if err := registry.Register(tool); err != nil {
+		if err := registry.Register(context.Background(), tool); err != nil {
 			t.Fatal(err)
 		}
 	}
