@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"hino/components/tool"
 	"strings"
 
 	"hino/schema"
@@ -70,7 +71,7 @@ func validateModelResponse(
 
 func validateToolResults(
 	calls []schema.ToolCall,
-	results []schema.ToolResult,
+	results []tool.ExecutionResult,
 ) error {
 	if len(calls) != len(results) {
 		return fmt.Errorf(

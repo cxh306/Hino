@@ -4,7 +4,6 @@ import (
 	"context"
 	"hino/components/tool/utils"
 
-	"hino/components/structured"
 	"hino/components/tool"
 )
 
@@ -18,7 +17,6 @@ type ReadConfigOutput struct {
 }
 
 func NewReadConfigTool(
-	registry *structured.SchemaRegistry,
 	root string,
 ) (tool.InvokableTool, error) {
 	absRoot, err := validateRoot(root)
@@ -47,10 +45,10 @@ func NewReadConfigTool(
 	}
 
 	return utils.InferTool(
-		registry,
 		"read_config",
 		"Read a permitted configuration file using a relative path",
 		handler,
 		utils.WithParallelSafe(true),
+		utils.WithSchemaValidation(),
 	)
 }

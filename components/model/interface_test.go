@@ -67,8 +67,9 @@ func newContractModel() *contractModel {
 				ResponseMeta: &schema.ResponseMeta{
 					FinishReason: "stop",
 					Usage: &schema.TokenUsage{
-						InputTokens:  10,
-						OutputTokens: 2,
+						PromptTokens:     10,
+						CompletionTokens: 2,
+						TotalTokens:      12,
 					},
 				},
 			},
@@ -101,7 +102,7 @@ func TestBaseChatModelGenerate(t *testing.T) {
 	if got.ResponseMeta == nil ||
 		got.ResponseMeta.FinishReason != "stop" ||
 		got.ResponseMeta.Usage == nil ||
-		got.ResponseMeta.Usage.OutputTokens != 2 {
+		got.ResponseMeta.Usage.CompletionTokens != 2 {
 		t.Fatal("incorrect response metadata")
 	}
 }

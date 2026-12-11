@@ -65,7 +65,7 @@ func GetImplSpecificOptions[T any](base *T, opts ...Option) *T {
 		base = new(T)
 	}
 	for _, opt := range opts {
-		if fn, ok := opt.implSpecificOptFn.(func(*T)); ok {
+		if fn, ok := opt.implSpecificOptFn.(func(*T)); ok && fn != nil {
 			fn(base)
 		}
 	}

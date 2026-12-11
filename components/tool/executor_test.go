@@ -102,10 +102,10 @@ func TestExecutorSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := make([]schema.ToolResult, len(calls))
+	want := make([]ExecutionResult, len(calls))
 
 	for i, call := range calls {
-		want[i] = schema.ToolResult{
+		want[i] = ExecutionResult{
 			CallID:  call.ID,
 			Name:    call.Function.Name,
 			Content: call.Function.Arguments,

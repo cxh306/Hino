@@ -27,7 +27,7 @@ type Report struct {
 }
 
 type turn struct {
-	messages []schema.Message
+	messages []*schema.Message
 }
 
 func NewManager(
@@ -106,12 +106,15 @@ func (m *Manager) Prepare(
 }
 
 func splitHistory(
-	history []schema.Message,
-) ([]schema.Message, []turn, error) {
-	var system []schema.Message
+	history []*schema.Message,
+) ([]*schema.Message, []turn, error) {
+	var system []*schema.Message
 	var turns []turn
 
 	for i, message := range history {
+		if message == nil {
+			return nil, nil, fmt.Errorf("%w: nil message at %d", ErrInvalidHistory, i)
+		}
 		switch message.Role {
 		case schema.System:
 			if len(turns) > 0 {
@@ -124,7 +127,7 @@ func splitHistory(
 			system = append(system, message)
 		case schema.User:
 			// 每条User Message 开启一个新的 Turn。
-			turns = append(turns, turn{messages: []schema.Message{message}})
+			turns = append(turns, turn{messages: []*schema.Message{message}})
 
 		case schema.Assistant, schema.Tool:
 			if len(turns) == 0 {
@@ -161,16 +164,16 @@ func splitHistory(
 }
 
 func buildHistory(
-	system []schema.Message,
+	system []*schema.Message,
 	turns []turn,
-) []schema.Message {
+) []*schema.Message {
 	size := len(system)
 
 	for _, t := range turns {
 		size += len(t.messages)
 	}
 
-	history := make([]schema.Message, 0, size)
+	history := make([]*schema.Message, 0, size)
 
 	history = append(history, system...)
 

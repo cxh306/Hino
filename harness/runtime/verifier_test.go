@@ -43,7 +43,7 @@ func TestVerifierEvidence(t *testing.T) {
 	)
 
 	if err := state.RecordStep(StepRecord{
-		Message:      *unexecuted,
+		Message:      unexecuted,
 		FinishReason: schema.FinishToolCalls,
 	}); err != nil {
 		t.Fatal(err)
@@ -55,9 +55,9 @@ func TestVerifierEvidence(t *testing.T) {
 	)
 
 	if err := state.RecordStep(StepRecord{
-		Message:      *executed,
+		Message:      executed,
 		FinishReason: schema.FinishToolCalls,
-		ToolResults: []schema.ToolResult{
+		ToolResults: []tool.ExecutionResult{
 			{
 				CallID:  "call_002",
 				Name:    "query_port",
@@ -175,7 +175,7 @@ func TestVerifierError(t *testing.T) {
 
 			if result.ModelCalls != 1 ||
 				len(result.Steps) != 1 ||
-				result.Usage.TotalTokens() != 120 {
+				result.Usage.TotalTokens != 120 {
 				t.Fatal("verification usage was lost")
 			}
 		})

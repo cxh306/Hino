@@ -1,14 +1,17 @@
 package openai
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"hino/schema"
+)
 
 // Provider-specific DTOs are intentionally private.
 type chatRequest struct {
 	Model               string        `json:"model"`
 	Messages            []chatMessage `json:"messages"`
 	Tools               []chatTool    `json:"tools,omitempty"`
-	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
-	MaxTokens           int           `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int          `json:"max_completion_tokens,omitempty"`
+	MaxTokens           *int          `json:"max_tokens,omitempty"`
 	Temperature         *float32      `json:"temperature,omitempty"`
 	TopP                *float32      `json:"top_p,omitempty"`
 	Stop                []string      `json:"stop,omitempty"`
@@ -56,6 +59,7 @@ type chatResponse struct {
 }
 
 type chatChoice struct {
+	LogProbs     *schema.LogProbs    `json:"logprobs"`
 	Index        int                 `json:"index"`
 	Message      chatResponseMessage `json:"message"`
 	FinishReason string              `json:"finish_reason"`
@@ -70,19 +74,20 @@ type chatResponseMessage struct {
 }
 
 type chatUsage struct {
-	PromptTokens            int64                    `json:"prompt_tokens"`
-	CompletionTokens        int64                    `json:"completion_tokens"`
+	TotalTokens             *int                     `json:"total_tokens"`
+	PromptTokens            int                      `json:"prompt_tokens"`
+	CompletionTokens        int                      `json:"completion_tokens"`
 	PromptTokensDetails     *promptTokensDetails     `json:"prompt_tokens_details"`
 	CompletionTokensDetails *completionTokensDetails `json:"completion_tokens_details"`
 }
 
 type promptTokensDetails struct {
-	CachedTokens     int64 `json:"cached_tokens"`
-	CacheWriteTokens int64 `json:"cache_write_tokens"`
+	CachedTokens     int `json:"cached_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens"`
 }
 
 type completionTokensDetails struct {
-	ReasoningTokens int64 `json:"reasoning_tokens"`
+	ReasoningTokens int `json:"reasoning_tokens"`
 }
 
 type chatError struct {
@@ -109,9 +114,10 @@ type chatCompletionChunk struct {
 }
 
 type chatChunkChoice struct {
-	Index        int       `json:"index"`
-	Delta        chatDelta `json:"delta"`
-	FinishReason string    `json:"finish_reason"`
+	LogProbs     *schema.LogProbs `json:"logprobs"`
+	Index        int              `json:"index"`
+	Delta        chatDelta        `json:"delta"`
+	FinishReason string           `json:"finish_reason"`
 }
 
 type chatDelta struct {

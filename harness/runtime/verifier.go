@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hino/components/tool"
 	"strings"
 
 	"hino/components/structured"
@@ -32,9 +33,9 @@ type Verification struct {
 }
 
 type ToolEvidence struct {
-	StepIndex int               `json:"step_index"`
-	Call      schema.ToolCall   `json:"call"`
-	Result    schema.ToolResult `json:"result"`
+	StepIndex int                  `json:"step_index"`
+	Call      schema.ToolCall      `json:"call"`
+	Result    tool.ExecutionResult `json:"result"`
 }
 
 type verificationInput struct {
@@ -87,7 +88,7 @@ func (a *Agent) verify(
 
 	// 3. 构造独立请求，不提供可执行工具。
 	request := a.newRequest(
-		[]schema.Message{
+		[]*schema.Message{
 			schema.SystemMessage(verifierPrompt),
 			schema.UserMessage(string(data)),
 		},

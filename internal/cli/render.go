@@ -44,7 +44,7 @@ func renderEvent(
 			"\n[Model %d] finished: %s, tokens=%d\n",
 			event.ModelCall,
 			event.FinishReason,
-			event.Usage.TotalTokens(),
+			event.Usage.TotalTokens,
 		)
 		return err
 
@@ -128,9 +128,9 @@ func renderStats(
 		result.Status,
 		result.ModelCalls,
 		result.ToolCalls,
-		result.Usage.InputTokens,
-		result.Usage.OutputTokens,
-		result.Usage.TotalTokens(),
+		result.Usage.PromptTokens,
+		result.Usage.CompletionTokens,
+		result.Usage.TotalTokens,
 		result.FinishedAt.Sub(result.StartedAt),
 	)
 

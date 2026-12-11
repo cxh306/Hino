@@ -115,8 +115,7 @@ func cloneMockMessages(in []*schema.Message) []*schema.Message {
 	out := slices.Clone(in)
 	for i, v := range out {
 		if v != nil {
-			c := v.Clone()
-			out[i] = &c
+			out[i] = v.Clone()
 		}
 	}
 	return out

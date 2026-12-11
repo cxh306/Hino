@@ -8,7 +8,7 @@ import (
 
 // BudgetInput contains only data relevant to context budgeting, not the model API.
 type BudgetInput struct {
-	History         []schema.Message
+	History         []*schema.Message
 	ToolInfo        []schema.ToolInfo
 	MaxOutputTokens int
 	ResponseFormat  *schema.ResponseFormat

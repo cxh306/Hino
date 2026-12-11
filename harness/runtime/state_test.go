@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"hino/components/tool"
 	"reflect"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ func newTestRunState(t *testing.T) *RunState {
 
 	state, err := NewRunState(
 		"run_001",
-		[]schema.Message{
+		[]*schema.Message{
 			schema.UserMessage("Check port 8090"),
 		},
 		RunBudget{
@@ -253,12 +254,12 @@ func TestRunStateInvalidResult(t *testing.T) {
 func TestRunStateAppendMessages(t *testing.T) {
 	state := newRunningState(t)
 
-	assistant := schema.AssistantMessage("")
+	assistant := schema.AssistantMessage("", nil)
 	assistant.ToolCalls = []schema.ToolCall{
 		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 	}
 
-	toolResult := schema.ToolResult{
+	toolResult := tool.ExecutionResult{
 		CallID:  "call_001",
 		Name:    "query_port",
 		Content: `{"occupied":true}`,
@@ -266,7 +267,7 @@ func TestRunStateAppendMessages(t *testing.T) {
 
 	err := state.AppendMessages(
 		assistant,
-		schema.ToolMessage(toolResult),
+		schema.ToolMessage(toolResult.Content, toolResult.CallID, schema.WithToolName(toolResult.Name)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -274,10 +275,10 @@ func TestRunStateAppendMessages(t *testing.T) {
 
 	result := state.Snapshot()
 
-	want := []schema.Message{
+	want := []*schema.Message{
 		schema.UserMessage("Check port 8090"),
 		assistant,
-		schema.ToolMessage(toolResult),
+		schema.ToolMessage(toolResult.Content, toolResult.CallID, schema.WithToolName(toolResult.Name)),
 	}
 
 	if !reflect.DeepEqual(result.History, want) {
@@ -297,7 +298,7 @@ func TestRunStateRecordStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	message := schema.AssistantMessage("")
+	message := schema.AssistantMessage("", nil)
 	message.ToolCalls = []schema.ToolCall{
 		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 	}
@@ -305,7 +306,7 @@ func TestRunStateRecordStep(t *testing.T) {
 	step := StepRecord{
 		Message:      message,
 		FinishReason: schema.FinishToolCalls,
-		ToolResults: []schema.ToolResult{
+		ToolResults: []tool.ExecutionResult{
 			{
 				CallID:  "call_001",
 				Name:    "query_port",
@@ -313,8 +314,9 @@ func TestRunStateRecordStep(t *testing.T) {
 			},
 		},
 		Usage: schema.TokenUsage{
-			InputTokens:  100,
-			OutputTokens: 20,
+			PromptTokens:     100,
+			CompletionTokens: 20,
+			TotalTokens:      120,
 		},
 		StartedAt:  time.Now().Add(-time.Second),
 		FinishedAt: time.Now(),
@@ -340,8 +342,8 @@ func TestRunStateRecordStep(t *testing.T) {
 		t.Fatal("unexpected call count")
 	}
 
-	if result.Usage.InputTokens != 100 ||
-		result.Usage.OutputTokens != 20 {
+	if result.Usage.PromptTokens != 100 ||
+		result.Usage.CompletionTokens != 20 {
 		t.Fatal("unexpected usage")
 	}
 }
@@ -352,18 +354,18 @@ func TestRunStateUsage(t *testing.T) {
 
 	usages := []schema.TokenUsage{
 		{
-			InputTokens:      100,
-			OutputTokens:     20,
-			CacheReadTokens:  10,
-			CacheWriteTokens: 5,
-			ReasoningTokens:  3,
+			PromptTokens:            100,
+			CompletionTokens:        20,
+			TotalTokens:             120,
+			PromptTokenDetails:      schema.PromptTokenDetails{CachedTokens: 10, CacheWriteTokens: 5},
+			CompletionTokensDetails: schema.CompletionTokensDetails{ReasoningTokens: 3},
 		},
 		{
-			InputTokens:      200,
-			OutputTokens:     40,
-			CacheReadTokens:  30,
-			CacheWriteTokens: 10,
-			ReasoningTokens:  7,
+			PromptTokens:            200,
+			CompletionTokens:        40,
+			TotalTokens:             240,
+			PromptTokenDetails:      schema.PromptTokenDetails{CachedTokens: 30, CacheWriteTokens: 10},
+			CompletionTokensDetails: schema.CompletionTokensDetails{ReasoningTokens: 7},
 		},
 	}
 
@@ -383,11 +385,11 @@ func TestRunStateUsage(t *testing.T) {
 	result := state.Snapshot()
 
 	want := schema.TokenUsage{
-		InputTokens:      300,
-		OutputTokens:     60,
-		CacheReadTokens:  40,
-		CacheWriteTokens: 15,
-		ReasoningTokens:  10,
+		PromptTokens:            300,
+		CompletionTokens:        60,
+		TotalTokens:             360,
+		PromptTokenDetails:      schema.PromptTokenDetails{CachedTokens: 40, CacheWriteTokens: 15},
+		CompletionTokensDetails: schema.CompletionTokensDetails{ReasoningTokens: 10},
 	}
 
 	if !reflect.DeepEqual(result.Usage, want) {
@@ -397,7 +399,7 @@ func TestRunStateUsage(t *testing.T) {
 		)
 	}
 
-	if result.Usage.TotalTokens() != 360 {
+	if result.Usage.TotalTokens != 360 {
 		t.Fatal("unexpected total tokens")
 	}
 
@@ -410,7 +412,7 @@ func TestRunStateUsage(t *testing.T) {
 
 // 9. 验证初始化数据和追加消息的隔离。
 func TestRunStateInputIsolation(t *testing.T) {
-	history := []schema.Message{
+	history := []*schema.Message{
 		schema.UserMessage("original"),
 	}
 
@@ -429,7 +431,7 @@ func TestRunStateInputIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	message := schema.AssistantMessage("")
+	message := schema.AssistantMessage("", nil)
 	message.ToolCalls = []schema.ToolCall{
 		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port"}},
 	}
@@ -455,14 +457,14 @@ func TestRunStateInputIsolation(t *testing.T) {
 func TestRunStateSnapshot(t *testing.T) {
 	state := newRunningState(t)
 
-	message := schema.AssistantMessage("")
+	message := schema.AssistantMessage("", nil)
 	message.ToolCalls = []schema.ToolCall{
 		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port"}},
 	}
 
 	step := StepRecord{
 		Message: message,
-		ToolResults: []schema.ToolResult{
+		ToolResults: []tool.ExecutionResult{
 			{
 				CallID:  "call_001",
 				Name:    "query_port",

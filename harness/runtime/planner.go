@@ -45,7 +45,7 @@ func (a *Agent) createPlan(
 
 	// Planner 使用独立的模型上下文，不提供可执行工具。
 	request := a.newRequest(
-		[]schema.Message{
+		[]*schema.Message{
 			schema.SystemMessage(systemPrompt.String()),
 			schema.UserMessage(goal),
 		},

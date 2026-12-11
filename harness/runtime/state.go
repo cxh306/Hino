@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"hino/components/tool"
 	"slices"
 	"strings"
 	"time"
@@ -37,9 +38,9 @@ func (s RunStatus) IsTerminal() bool {
 // StepRecord 记录一次模型响应及对应的工具执行结果。
 type StepRecord struct {
 	Index        int
-	Message      schema.Message
+	Message      *schema.Message
 	FinishReason schema.FinishReason
-	ToolResults  []schema.ToolResult
+	ToolResults  []tool.ExecutionResult
 	Usage        schema.TokenUsage
 
 	StartedAt  time.Time
@@ -61,7 +62,7 @@ type RunResult struct {
 	Answer string
 	Error  string
 
-	History []schema.Message
+	History []*schema.Message
 	Steps   []StepRecord
 
 	Usage schema.TokenUsage
@@ -105,7 +106,7 @@ func (s *RunState) emit(
 
 func NewRunState(
 	runID string,
-	history []schema.Message,
+	history []*schema.Message,
 	budget RunBudget,
 ) (*RunState, error) {
 	if strings.TrimSpace(runID) == "" {
@@ -156,7 +157,7 @@ func (s *RunState) Budget() *BudgetTracker {
 
 // AppendMessages 追加完整消息历史。
 func (s *RunState) AppendMessages(
-	messages ...schema.Message,
+	messages ...*schema.Message,
 ) error {
 	if err := s.requireRunning(); err != nil {
 		return err
@@ -259,8 +260,8 @@ func (s *RunState) requireRunning() error {
 }
 
 func cloneMessages(
-	messages []schema.Message,
-) []schema.Message {
+	messages []*schema.Message,
+) []*schema.Message {
 	result := slices.Clone(messages)
 
 	for i := range result {
@@ -275,9 +276,10 @@ func addUsage(
 	dst *schema.TokenUsage,
 	src schema.TokenUsage,
 ) {
-	dst.InputTokens += src.InputTokens
-	dst.OutputTokens += src.OutputTokens
-	dst.CacheReadTokens += src.CacheReadTokens
-	dst.CacheWriteTokens += src.CacheWriteTokens
-	dst.ReasoningTokens += src.ReasoningTokens
+	dst.TotalTokens += src.TotalTokens
+	dst.PromptTokens += src.PromptTokens
+	dst.CompletionTokens += src.CompletionTokens
+	dst.PromptTokenDetails.CachedTokens += src.PromptTokenDetails.CachedTokens
+	dst.PromptTokenDetails.CacheWriteTokens += src.PromptTokenDetails.CacheWriteTokens
+	dst.CompletionTokensDetails.ReasoningTokens += src.CompletionTokensDetails.ReasoningTokens
 }

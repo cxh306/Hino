@@ -39,7 +39,7 @@ func newTestGenerator(
 
 func responseStep(content string) model.MockStep {
 	return model.MockStep{
-		Chunks: []*schema.Message{testResponse(schema.AssistantMessage(content), schema.FinishStop, nil)},
+		Chunks: []*schema.Message{testResponse(schema.AssistantMessage(content, nil), schema.FinishStop, nil)},
 	}
 }
 
@@ -344,7 +344,7 @@ func TestGenerateInvalidFinishReason(t *testing.T) {
 				t, 2,
 				model.MockStep{
 					Chunks: []*schema.Message{testResponse(schema.AssistantMessage(
-						`{"steps":["检查端口"],"priority":3}`,
+						`{"steps":["检查端口"],"priority":3}`, nil,
 					), reason, nil)},
 				},
 			)
@@ -371,7 +371,7 @@ func TestGenerateUnexpectedToolCall(t *testing.T) {
 	generator, mock := newTestGenerator(
 		t, 2,
 		model.MockStep{
-			Chunks: []*schema.Message{testResponse(schema.Message{
+			Chunks: []*schema.Message{testResponse(&schema.Message{
 				Role: schema.Assistant,
 				ToolCalls: []schema.ToolCall{
 					{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
@@ -427,7 +427,7 @@ func TestNewGeneratorInvalidConfig(t *testing.T) {
 	}
 }
 
-func testResponse(msg schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
+func testResponse(msg *schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
 	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(reason), Usage: usage}
-	return &msg
+	return msg
 }

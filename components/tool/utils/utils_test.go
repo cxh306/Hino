@@ -6,7 +6,6 @@ import (
 	"io"
 	"testing"
 
-	"hino/components/structured"
 	"hino/components/tool"
 	"hino/schema"
 )
@@ -43,13 +42,11 @@ func explicitInfo() *schema.ToolInfo {
 }
 
 func TestNewToolExplicitSchema(t *testing.T) {
-	invokable, err := NewTool(
+	invokable := NewTool(
 		explicitInfo(),
 		addHandler,
+		WithSchemaValidation(),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	ctx := context.Background()
 
@@ -70,23 +67,15 @@ func TestNewToolExplicitSchema(t *testing.T) {
 	}
 }
 
-func TestNewToolInvalidInfo(t *testing.T) {
-	for _, info := range []*schema.ToolInfo{
-		nil,
-		{},
-		{Name: "add", Desc: "Add numbers"},
-	} {
-		_, err := NewTool(info, addHandler)
-
-		if !errors.Is(err, tool.ErrInvalidConfig) {
-			t.Fatalf("got %v", err)
-		}
+func TestNewToolNoSchema(t *testing.T) {
+	f := NewTool(&schema.ToolInfo{Name: "add"}, addHandler)
+	got, err := f.InvokableRun(context.Background(), `{"a":2}`)
+	if err != nil || got != `{"sum":2}` {
+		t.Fatalf("got %s %v", got, err)
 	}
 }
-
 func TestInvokeOptions(t *testing.T) {
 	invokable, err := InferOptionableTool(
-		structured.NewSchemaRegistry(),
 		"add",
 		"Add numbers",
 		func(
@@ -129,7 +118,6 @@ func TestInvokeOptions(t *testing.T) {
 
 func TestInvokeStringOutput(t *testing.T) {
 	invokable, err := InferTool(
-		structured.NewSchemaRegistry(),
 		"text",
 		"Return text",
 		func(
@@ -155,7 +143,6 @@ func TestInvokeStringOutput(t *testing.T) {
 
 func TestInferStreamTool(t *testing.T) {
 	streamable, err := InferStreamTool(
-		structured.NewSchemaRegistry(),
 		"add",
 		"Add numbers",
 		func(
@@ -213,7 +200,6 @@ func TestInferStreamTool(t *testing.T) {
 
 func TestStreamOptions(t *testing.T) {
 	streamable, err := InferOptionableStreamTool(
-		structured.NewSchemaRegistry(),
 		"add",
 		"Add numbers",
 		func(
@@ -256,7 +242,7 @@ func TestStreamOptions(t *testing.T) {
 }
 
 func TestNewStreamTool(t *testing.T) {
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -267,9 +253,6 @@ func TestNewStreamTool(t *testing.T) {
 			), nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -296,7 +279,6 @@ func TestStreamInvalidArguments(t *testing.T) {
 	called := false
 
 	streamable, err := InferStreamTool(
-		structured.NewSchemaRegistry(),
 		"add",
 		"Add numbers",
 		func(
@@ -306,6 +288,7 @@ func TestStreamInvalidArguments(t *testing.T) {
 			called = true
 			return nil, nil
 		},
+		WithSchemaValidation(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +317,7 @@ func TestStreamInvalidArguments(t *testing.T) {
 func TestStreamHandlerError(t *testing.T) {
 	expected := errors.New("handler failed")
 
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -343,9 +326,6 @@ func TestStreamHandlerError(t *testing.T) {
 			return nil, expected
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -360,7 +340,7 @@ func TestStreamHandlerError(t *testing.T) {
 }
 
 func TestStreamNilReader(t *testing.T) {
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -369,9 +349,6 @@ func TestStreamNilReader(t *testing.T) {
 			return nil, nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -397,7 +374,7 @@ func (o observedOutput) MarshalJSON() ([]byte, error) {
 func TestStreamLazyEncoding(t *testing.T) {
 	calls := 0
 
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -411,9 +388,6 @@ func TestStreamLazyEncoding(t *testing.T) {
 			), nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -442,7 +416,7 @@ func TestStreamLazyEncoding(t *testing.T) {
 }
 
 func TestStreamEncodingError(t *testing.T) {
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -453,9 +427,6 @@ func TestStreamEncodingError(t *testing.T) {
 			), nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -477,7 +448,7 @@ func TestStreamEncodingError(t *testing.T) {
 func TestStreamUpstreamError(t *testing.T) {
 	expected := errors.New("upstream failed")
 
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -492,9 +463,6 @@ func TestStreamUpstreamError(t *testing.T) {
 			return sr, nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -523,7 +491,7 @@ func TestStreamClosePropagation(t *testing.T) {
 	upstream, writer := schema.Pipe[string](0)
 	defer writer.Close()
 
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -532,9 +500,6 @@ func TestStreamClosePropagation(t *testing.T) {
 			return upstream, nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	sr, err := streamable.StreamableRun(
 		context.Background(),
@@ -554,7 +519,7 @@ func TestStreamClosePropagation(t *testing.T) {
 func TestStreamCanceled(t *testing.T) {
 	called := false
 
-	streamable, err := NewStreamTool(
+	streamable := NewStreamTool(
 		explicitInfo(),
 		func(
 			ctx context.Context,
@@ -564,9 +529,6 @@ func TestStreamCanceled(t *testing.T) {
 			return nil, nil
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	ctx, cancel := context.WithCancel(
 		context.Background(),

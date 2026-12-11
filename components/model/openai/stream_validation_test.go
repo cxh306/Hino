@@ -73,8 +73,8 @@ func TestWireChunksText(t *testing.T) {
 		t.Fatal("unexpected finish reason")
 	}
 
-	if response.ResponseMeta.Usage.InputTokens != 10 ||
-		response.ResponseMeta.Usage.OutputTokens != 5 {
+	if response.ResponseMeta.Usage.PromptTokens != 10 ||
+		response.ResponseMeta.Usage.CompletionTokens != 5 {
 		t.Fatal("incorrect usage")
 	}
 }
@@ -204,7 +204,7 @@ func TestWireChunksUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if response.ResponseMeta.Usage.TotalTokens() != 15 {
+	if response.ResponseMeta.Usage.TotalTokens != 15 {
 		t.Fatalf(
 			"incorrect usage: %+v",
 			response.ResponseMeta.Usage,

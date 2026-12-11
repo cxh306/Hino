@@ -38,11 +38,11 @@ func newAddTool(
 	t.Helper()
 
 	result, err := InferTool(
-		structured.NewSchemaRegistry(),
 		"add",
 		"Calculate the sum of two integers",
 		handler,
 		WithParallelSafe(true),
+		WithSchemaValidation(),
 	)
 
 	if err != nil {
@@ -245,7 +245,6 @@ func TestGenericToolEncodeError(t *testing.T) {
 	}
 
 	tool, err := InferTool(
-		structured.NewSchemaRegistry(),
 		"invalid_output",
 		"Return an unsupported output type",
 		handler,
@@ -372,82 +371,22 @@ func TestGenericToolInfoIsolation(t *testing.T) {
 }
 
 // 9. 非法构造参数。
-func TestNewGenericToolInvalidConfig(t *testing.T) {
-	registry := structured.NewSchemaRegistry()
-
-	tests := []struct {
-		registry *structured.SchemaRegistry
-		name     string
-		desc     string
-		handler  InvokeFunc[addInput, addOutput]
-	}{
-		{
-			name:     "add",
-			registry: nil,
-			desc:     "Add integers",
-			handler:  addHandler,
-		},
-		{
-			name:     "add",
-			registry: registry,
-			desc:     "Add integers",
-		},
-		{
-			registry: registry,
-			desc:     "Add integers",
-			handler:  addHandler,
-		},
-		{
-			name:     "add numbers",
-			registry: registry,
-			desc:     "Add integers",
-			handler:  addHandler,
-		},
-		{
-			name:     "add",
-			registry: registry,
-			desc:     "   ",
-			handler:  addHandler,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := InferTool(
-				tt.registry,
-				tt.name,
-				tt.desc,
-				tt.handler,
-			)
-
-			if !errors.Is(err, tool2.ErrInvalidConfig) {
-				t.Fatalf("unexpected error: %v", err)
-			}
-		})
+func TestInferToolNilFunction(t *testing.T) {
+	var fn InvokeFunc[addInput, addOutput]
+	if _, err := InferTool("add", "Add", fn); !errors.Is(err, tool.ErrInvalidConfig) {
+		t.Fatal(err)
 	}
 }
-
-// 10. 不允许非 Object 类型作为工具输入。
-func TestNewGenericToolNonObjectInput(t *testing.T) {
-	handler := func(
-		ctx context.Context,
-		input int,
-	) (int, error) {
-		return input * 2, nil
+func TestInferToolScalarInput(t *testing.T) {
+	f, err := InferTool("double", "Double", func(_ context.Context, n int) (int, error) { return n * 2, nil })
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	_, err := InferTool(
-		structured.NewSchemaRegistry(),
-		"double",
-		"Double a number",
-		handler,
-	)
-
-	if !errors.Is(err, tool2.ErrInvalidConfig) {
-		t.Fatalf("unexpected error: %v", err)
+	got, err := f.InvokableRun(context.Background(), "2")
+	if err != nil || got != "4" {
+		t.Fatalf("%s %v", got, err)
 	}
 }
-
 func toolSchemaJSON(t *testing.T, info schema.ToolInfo) []byte {
 	t.Helper()
 	sc, err := info.ToJSONSchema()

@@ -218,7 +218,7 @@ func TestRunStream(t *testing.T) {
 		t.Fatal("stream was not called")
 	}
 
-	if result.Usage.TotalTokens() != 120 {
+	if result.Usage.TotalTokens != 120 {
 		t.Fatal("incorrect usage")
 	}
 
@@ -415,7 +415,7 @@ func TestRunStreamToolCalls(t *testing.T) {
 		t.Fatal("incorrect stream call count")
 	}
 
-	if result.Usage.TotalTokens() != 360 {
+	if result.Usage.TotalTokens != 360 {
 		t.Fatal("incorrect usage")
 	}
 
@@ -819,7 +819,7 @@ func TestRunPlannedStream(t *testing.T) {
 		t.Fatal("incorrect total model calls")
 	}
 
-	if result.Usage.TotalTokens() != 960 {
+	if result.Usage.TotalTokens != 960 {
 		t.Fatal("incorrect cumulative usage")
 	}
 

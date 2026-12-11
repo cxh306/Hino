@@ -35,8 +35,7 @@ func (m *scriptedModel) Generate(ctx context.Context, input []*schema.Message, o
 	messages := make([]*schema.Message, len(input))
 	for i, msg := range input {
 		if msg != nil {
-			c := msg.Clone()
-			messages[i] = &c
+			messages[i] = msg.Clone()
 		}
 	}
 	m.requests = append(m.requests, model.MockRequest{Input: messages, Options: model.GetCommonOptions(nil, opts...), ResponseFormat: model.ResolveResponseFormat(opts...)})
@@ -50,8 +49,7 @@ func (m *scriptedModel) Generate(ctx context.Context, input []*schema.Message, o
 	if step.response == nil {
 		return nil, nil
 	}
-	response := step.response.Clone()
-	return &response, nil
+	return step.response.Clone(), nil
 }
 func (m *scriptedModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
 	msg, err := m.Generate(ctx, input, opts...)
@@ -64,21 +62,23 @@ func (m *scriptedModel) Stream(ctx context.Context, input []*schema.Message, opt
 func makeStopResponse(
 	answer string,
 ) *schema.Message {
-	return testResponse(schema.AssistantMessage(answer), schema.FinishStop, &schema.TokenUsage{
-		InputTokens:  100,
-		OutputTokens: 20,
+	return testResponse(schema.AssistantMessage(answer, nil), schema.FinishStop, &schema.TokenUsage{
+		PromptTokens:     100,
+		CompletionTokens: 20,
+		TotalTokens:      120,
 	})
 }
 
 func makeToolResponse(
 	calls ...schema.ToolCall,
 ) *schema.Message {
-	message := schema.AssistantMessage("")
+	message := schema.AssistantMessage("", nil)
 	message.ToolCalls = calls
 
 	return testResponse(message, schema.FinishToolCalls, &schema.TokenUsage{
-		InputTokens:  100,
-		OutputTokens: 20,
+		PromptTokens:     100,
+		CompletionTokens: 20,
+		TotalTokens:      120,
 	})
 }
 
@@ -106,11 +106,11 @@ func newPortRegistry(
 	registry := tool.NewRegistry()
 
 	portTool, err := utils.InferTool(
-		structured.NewSchemaRegistry(),
 		"query_port",
 		"Check port status",
 		handler,
 		utils.WithParallelSafe(true),
+		utils.WithSchemaValidation(),
 	)
 
 	if err != nil {
@@ -223,7 +223,7 @@ func assertRunResult(
 	}
 }
 
-func testResponse(msg schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
+func testResponse(msg *schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
 	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(reason), Usage: usage}
-	return &msg
+	return msg
 }

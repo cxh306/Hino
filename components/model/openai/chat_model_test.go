@@ -53,7 +53,7 @@ func TestChatAdapterGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ReasoningContent != "think" || got.ResponseMeta.Usage.OutputTokens != 2 || len(got.ToolCalls) != 1 || got.ToolCalls[0].Function.Name != "search" {
+	if got.ReasoningContent != "think" || got.ResponseMeta.Usage.CompletionTokens != 2 || len(got.ToolCalls) != 1 || got.ToolCalls[0].Function.Name != "search" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -96,7 +96,7 @@ func TestChatAdapterStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Content != "AB" || got.ReasoningContent != "think" || got.ResponseMeta.FinishReason != "stop" || got.ResponseMeta.Usage.OutputTokens != 3 {
+	if got.Content != "AB" || got.ReasoningContent != "think" || got.ResponseMeta.FinishReason != "stop" || got.ResponseMeta.Usage.CompletionTokens != 3 {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -188,7 +188,7 @@ func TestChatAdapterInterleavedToolCalls(t *testing.T) {
 	if len(got.ToolCalls) != 2 || got.ToolCalls[0].ID != "a" || got.ToolCalls[0].Function.Arguments != `{"q":"Go"}` || got.ToolCalls[1].ID != "b" || got.ToolCalls[1].Function.Arguments != `{"x":2}` {
 		t.Fatalf("bad calls: %+v", got.ToolCalls)
 	}
-	if got.ResponseMeta == nil || got.ResponseMeta.Usage == nil || got.ResponseMeta.Usage.OutputTokens != 4 {
+	if got.ResponseMeta == nil || got.ResponseMeta.Usage == nil || got.ResponseMeta.Usage.CompletionTokens != 4 {
 		t.Fatal("missing usage")
 	}
 }

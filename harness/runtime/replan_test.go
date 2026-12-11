@@ -209,7 +209,7 @@ func TestAgentReplanning(t *testing.T) {
 		}
 	}
 
-	if result.Usage.TotalTokens() != 1200 {
+	if result.Usage.TotalTokens != 1200 {
 		t.Fatal("incorrect cumulative usage")
 	}
 }

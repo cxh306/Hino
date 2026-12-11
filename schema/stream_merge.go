@@ -181,8 +181,10 @@ func MergeStreamReaders[T any](
 
 	var arr []T
 	var ss []*stream[T]
+	automatic := false
 
 	for _, sr := range srs {
+		automatic = sr.transferAutomaticClose() || automatic
 		switch sr.typ {
 		case readerTypeStream:
 			ss = append(ss, sr.st)
@@ -218,10 +220,11 @@ func MergeStreamReaders[T any](
 		ss = append(ss, arrToStream(arr))
 	}
 
-	return &StreamReader[T]{
-		typ: readerTypeMultiStream,
-		msr: newMultiStreamReader(ss),
+	result := &StreamReader[T]{typ: readerTypeMultiStream, msr: newMultiStreamReader(ss)}
+	if automatic {
+		result.SetAutomaticClose()
 	}
+	return result
 }
 
 // ============================
@@ -261,16 +264,19 @@ func InternalMergeNamedStreamReaders[T any](
 	names []string,
 ) *StreamReader[T] {
 	ss := make([]*stream[T], len(srs))
+	automatic := false
 
 	for i, sr := range srs {
+		automatic = sr.transferAutomaticClose() || automatic
 		ss[i] = sr.toStream()
 	}
 
 	msr := newMultiStreamReader(ss)
 	msr.sourceReaderNames = names
 
-	return &StreamReader[T]{
-		typ: readerTypeMultiStream,
-		msr: msr,
+	result := &StreamReader[T]{typ: readerTypeMultiStream, msr: msr}
+	if automatic {
+		result.SetAutomaticClose()
 	}
+	return result
 }

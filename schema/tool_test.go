@@ -307,7 +307,7 @@ func TestToolInfoClone(t *testing.T) {
 
 }
 
-func TestToolInfoCloneImmutableSchema(t *testing.T) {
+func TestToolInfoCloneSchemaSnapshot(t *testing.T) {
 	sc := &jsonschema.Schema{Type: "object"}
 
 	original := ToolInfo{
@@ -320,7 +320,11 @@ func TestToolInfoCloneImmutableSchema(t *testing.T) {
 		t.Fatal("shared parameter container")
 	}
 
-	if cloned.jsonschema != sc {
-		t.Fatal("expected shared immutable schema")
+	if cloned.jsonschema == sc {
+		t.Fatal("shared schema")
+	}
+	sc.Type = "string"
+	if cloned.jsonschema.Type != "object" {
+		t.Fatal("schema snapshot changed")
 	}
 }

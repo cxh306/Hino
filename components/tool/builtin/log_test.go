@@ -6,8 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"hino/components/structured"
 )
 
 func TestTailLines(t *testing.T) {
@@ -54,7 +52,6 @@ func TestReadLog(t *testing.T) {
 	)
 
 	logTool, err := NewReadLogTool(
-		structured.NewSchemaRegistry(),
 		root,
 	)
 	if err != nil {
@@ -93,7 +90,6 @@ func TestReadLogTooLarge(t *testing.T) {
 	)
 
 	logTool, err := NewReadLogTool(
-		structured.NewSchemaRegistry(),
 		root,
 	)
 	if err != nil {
@@ -121,7 +117,6 @@ func TestReadLogOutputTooLarge(t *testing.T) {
 	)
 
 	logTool, err := NewReadLogTool(
-		structured.NewSchemaRegistry(),
 		root,
 	)
 	if err != nil {

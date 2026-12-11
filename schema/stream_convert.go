@@ -67,7 +67,9 @@ func newStreamReaderWithConvert[T any](
 	options := &convertOptions{}
 
 	for _, apply := range opts {
-		apply(options)
+		if apply != nil {
+			apply(options)
+		}
 	}
 
 	reader := &streamReaderWithConvert[T]{
@@ -112,6 +114,10 @@ func StreamReaderWithConvert[T, D any](
 	opts ...ConvertOption,
 ) *StreamReader[D] {
 	adapter := func(value any) (D, error) {
+		if value == nil {
+			var zero T
+			return convert(zero)
+		}
 		return convert(value.(T))
 	}
 	return newStreamReaderWithConvert[D](sr, adapter, opts...)

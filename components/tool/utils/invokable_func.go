@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"hino/components/structured"
 	"hino/components/tool"
 	"hino/schema"
 )
@@ -29,7 +28,6 @@ type invokableTool[T, D any] struct {
 var _ tool.InvokableTool = (*invokableTool[struct{}, struct{}])(nil)
 
 func InferTool[T, D any](
-	registry *structured.SchemaRegistry,
 	name, desc string,
 	fn InvokeFunc[T, D],
 	opts ...Option,
@@ -42,7 +40,6 @@ func InferTool[T, D any](
 	}
 
 	return InferOptionableTool(
-		registry,
 		name,
 		desc,
 		func(
@@ -57,7 +54,6 @@ func InferTool[T, D any](
 }
 
 func InferOptionableTool[T, D any](
-	registry *structured.SchemaRegistry,
 	name, desc string,
 	fn OptionableInvokeFunc[T, D],
 	opts ...Option,
@@ -69,8 +65,7 @@ func InferOptionableTool[T, D any](
 		)
 	}
 
-	core, err := inferCore[T](
-		registry, name, desc, opts...,
+	core, err := inferCore[T](name, desc, opts...,
 	)
 
 	if err != nil {
@@ -83,52 +78,18 @@ func InferOptionableTool[T, D any](
 	}, nil
 }
 
-func NewTool[T, D any](
-	info *schema.ToolInfo,
-	fn InvokeFunc[T, D],
-) (tool.InvokableTool, error) {
-	if fn == nil {
-		return nil, fmt.Errorf(
-			"%w: nil invoke function",
-			tool.ErrInvalidConfig,
-		)
-	}
-
-	return newOptionableTool(
-		info,
-		func(
-			ctx context.Context,
-			input T,
-			_ ...tool.Option,
-		) (D, error) {
-			return fn(ctx, input)
-		},
-	)
+func NewTool[T, D any](info *schema.ToolInfo, fn InvokeFunc[T, D], opts ...Option) tool.InvokableTool {
+	return newOptionableTool(info, func(ctx context.Context, input T, _ ...tool.Option) (D, error) {
+		if fn == nil {
+			var zero D
+			return zero, fmt.Errorf("%w: nil invoke function", tool.ErrInvalidConfig)
+		}
+		return fn(ctx, input)
+	}, opts...)
 }
-
-func newOptionableTool[T, D any](
-	info *schema.ToolInfo,
-	fn OptionableInvokeFunc[T, D],
-) (tool.InvokableTool, error) {
-	if fn == nil {
-		return nil, fmt.Errorf(
-			"%w: nil invoke function",
-			tool.ErrInvalidConfig,
-		)
-	}
-
-	core, err := newCore[T](info)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return &invokableTool[T, D]{
-		toolCore: core,
-		fn:       fn,
-	}, nil
+func newOptionableTool[T, D any](info *schema.ToolInfo, fn OptionableInvokeFunc[T, D], opts ...Option) tool.InvokableTool {
+	return &invokableTool[T, D]{toolCore: newCore[T](info, opts...), fn: fn}
 }
-
 func (i *invokableTool[T, D]) InvokableRun(
 	ctx context.Context,
 	arguments string,
@@ -149,7 +110,7 @@ func (i *invokableTool[T, D]) InvokableRun(
 		return "", fmt.Errorf(
 			"%w: tool %q: %w",
 			tool.ErrToolExecution,
-			i.info.Name,
+			i.name(),
 			err,
 		)
 	}
@@ -158,5 +119,5 @@ func (i *invokableTool[T, D]) InvokableRun(
 		return "", err
 	}
 
-	return marshalString(output)
+	return i.encode(ctx, output)
 }

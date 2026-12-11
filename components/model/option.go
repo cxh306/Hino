@@ -97,7 +97,7 @@ func GetImplSpecificOptions[T any](
 
 		optFn, ok := opt.implSpecificOptFn.(func(*T))
 
-		if ok {
+		if ok && optFn != nil {
 			optFn(base)
 		}
 	}

@@ -97,7 +97,7 @@ func TestCreatePlan(t *testing.T) {
 		t.Fatal("incorrect budget consumption")
 	}
 
-	if result.Usage.TotalTokens() != 120 {
+	if result.Usage.TotalTokens != 120 {
 		t.Fatal("incorrect usage")
 	}
 

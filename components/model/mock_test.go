@@ -11,7 +11,7 @@ import (
 )
 
 func mockResponse(text string) *schema.Message {
-	return testResponse(schema.AssistantMessage(text), schema.FinishStop, nil)
+	return testResponse(schema.AssistantMessage(text, nil), schema.FinishStop, nil)
 }
 
 func mockRequest(text string) []*schema.Message {
@@ -239,7 +239,7 @@ func TestMockModelConcurrent(t *testing.T) {
 	}
 }
 
-func testResponse(msg schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
+func testResponse(msg *schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
 	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(reason), Usage: usage}
-	return &msg
+	return msg
 }

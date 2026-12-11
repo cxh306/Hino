@@ -6,8 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"hino/components/structured"
 )
 
 func TestReadConfig(t *testing.T) {
@@ -20,7 +18,6 @@ func TestReadConfig(t *testing.T) {
 	)
 
 	configTool, err := NewReadConfigTool(
-		structured.NewSchemaRegistry(),
 		root,
 	)
 	if err != nil {
@@ -58,7 +55,6 @@ func TestReadConfigTooLarge(t *testing.T) {
 	)
 
 	configTool, err := NewReadConfigTool(
-		structured.NewSchemaRegistry(),
 		root,
 	)
 	if err != nil {

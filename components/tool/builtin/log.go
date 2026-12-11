@@ -5,7 +5,6 @@ import (
 	"hino/components/tool/utils"
 	"strings"
 
-	"hino/components/structured"
 	"hino/components/tool"
 )
 
@@ -21,7 +20,6 @@ type ReadLogOutput struct {
 }
 
 func NewReadLogTool(
-	registry *structured.SchemaRegistry,
 	root string,
 ) (tool.InvokableTool, error) {
 	absRoot, err := validateRoot(root)
@@ -60,11 +58,11 @@ func NewReadLogTool(
 	}
 
 	return utils.InferTool(
-		registry,
 		"read_log",
 		"Read the last 1 to 200 lines of a permitted log file",
 		handler,
 		utils.WithParallelSafe(true),
+		utils.WithSchemaValidation(),
 	)
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	"hino/components/structured"
 	"hino/components/tool"
 	"hino/schema"
 )
@@ -28,10 +27,7 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 		[]byte("INFO start\nERROR bind failed\n"),
 	)
 
-	schemaRegistry := structured.NewSchemaRegistry()
-
 	tools, err := NewTools(
-		schemaRegistry,
 		Config{
 			ConfigRoot: configRoot,
 			LogRoot:    logRoot,
@@ -54,7 +50,6 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 	}
 
 	executor, err := tool.NewExecutor(
-		registry,
 		tool.ExecutorConfig{
 			MaxConcurrent: 2,
 		},

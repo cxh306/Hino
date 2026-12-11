@@ -152,9 +152,3 @@ func convertProperties(
 }
 
 // Hino tool execution result.
-type ToolResult struct {
-	CallID  string
-	Name    string
-	Content string
-	IsError bool
-}

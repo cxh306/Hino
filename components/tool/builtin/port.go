@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"hino/components/structured"
 	"hino/components/tool"
 )
 
@@ -30,15 +29,13 @@ type QueryPortOutput struct {
 	Processes []ProcessInfo `json:"processes"`
 }
 
-func NewQueryPortTool(
-	registry *structured.SchemaRegistry,
-) (tool.InvokableTool, error) {
+func NewQueryPortTool() (tool.InvokableTool, error) {
 	return utils.InferTool(
-		registry,
 		"query_port",
 		"Query visible local TCP listening processes by port",
 		queryPort,
 		utils.WithParallelSafe(true),
+		utils.WithSchemaValidation(),
 	)
 }
 func queryPort(

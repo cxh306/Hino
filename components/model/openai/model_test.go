@@ -19,19 +19,13 @@ import (
 const textResponse = `{"choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":20},"completion_tokens_details":{"reasoning_tokens":10}}}`
 
 type testCall struct {
-	History         []schema.Message
+	History         []*schema.Message
 	ToolInfo        []schema.ToolInfo
 	MaxOutputTokens int
 }
 
-func request() testCall { return testCall{History: []schema.Message{schema.UserMessage("hello")}} }
-func (c testCall) input() []*schema.Message {
-	out := make([]*schema.Message, len(c.History))
-	for i := range c.History {
-		out[i] = &c.History[i]
-	}
-	return out
-}
+func request() testCall                     { return testCall{History: []*schema.Message{schema.UserMessage("hello")}} }
+func (c testCall) input() []*schema.Message { return c.History }
 func (c testCall) options() []model.Option {
 	tools := make([]*schema.ToolInfo, len(c.ToolInfo))
 	for i := range c.ToolInfo {
@@ -104,7 +98,7 @@ func TestOpenAIModelGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Content != "hello" || resp.ResponseMeta.FinishReason != schema.FinishStop || resp.ResponseMeta.Usage.TotalTokens() != 150 || resp.ResponseMeta.Usage.CacheReadTokens != 20 || resp.ResponseMeta.Usage.ReasoningTokens != 10 {
+	if resp.Content != "hello" || resp.ResponseMeta.FinishReason != schema.FinishStop || resp.ResponseMeta.Usage.TotalTokens != 150 || resp.ResponseMeta.Usage.PromptTokenDetails.CachedTokens != 20 || resp.ResponseMeta.Usage.CompletionTokensDetails.ReasoningTokens != 10 {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 }
@@ -124,7 +118,7 @@ func TestOpenAIModelToolCalls(t *testing.T) {
 
 func TestOpenAIModelToolHistory(t *testing.T) {
 	req := request()
-	req.History = append(req.History, schema.Message{Role: schema.RoleType("assistant"), ToolCalls: []schema.ToolCall{{ID: "c1", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}}}}, schema.Message{Role: schema.RoleType("tool"), ToolCallID: "c1", Content: "INVALID_ARGUMENTS", IsError: true})
+	req.History = append(req.History, &schema.Message{Role: schema.RoleType("assistant"), ToolCalls: []schema.ToolCall{{ID: "c1", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}}}}, &schema.Message{Role: schema.RoleType("tool"), ToolCallID: "c1", Content: "INVALID_ARGUMENTS"})
 	req.ToolInfo = []schema.ToolInfo{{Name: "query_port", ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}), ParallelSafe: true}}
 	m := testModel(t, func(w http.ResponseWriter, r *http.Request) {
 		var body chatRequest
@@ -242,18 +236,18 @@ func TestOpenAIModelFinishReason(t *testing.T) {
 	}
 	refusal := "cannot comply"
 	resp, err := fromChatResponse(chatResponse{Choices: []chatChoice{{FinishReason: "stop", Message: chatResponseMessage{Role: "assistant", Refusal: &refusal, ToolCalls: []chatToolCall{{ID: "c"}}}}}})
-	if err != nil || resp.ResponseMeta.FinishReason != schema.FinishRefusal || len(resp.ToolCalls) != 0 {
+	if err != nil || resp.ResponseMeta.FinishReason != schema.FinishRefusal || len(resp.ToolCalls) != 1 {
 		t.Fatalf("refusal mishandled: %v %v", resp, err)
 	}
 }
 
 func TestOpenAIModelUsage(t *testing.T) {
 	got := fromChatUsage(chatUsage{PromptTokens: 100, CompletionTokens: 50, PromptTokensDetails: &promptTokensDetails{CachedTokens: 20, CacheWriteTokens: 5}, CompletionTokensDetails: &completionTokensDetails{ReasoningTokens: 10}})
-	if got.TotalTokens() != 150 || got.CacheReadTokens != 20 || got.CacheWriteTokens != 5 || got.ReasoningTokens != 10 {
+	if got.TotalTokens != 150 || got.PromptTokenDetails.CachedTokens != 20 || got.PromptTokenDetails.CacheWriteTokens != 5 || got.CompletionTokensDetails.ReasoningTokens != 10 {
 		t.Fatalf("got %+v", got)
 	}
 	got = fromChatUsage(chatUsage{PromptTokens: 1, CompletionTokens: 2})
-	if got.TotalTokens() != 3 || got.CacheReadTokens != 0 {
+	if got.TotalTokens != 3 || got.PromptTokenDetails.CachedTokens != 0 {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -292,8 +286,8 @@ func TestOpenAIModelTokenLimitField(t *testing.T) {
 		{"", 1024, "max_completion_tokens"},
 		{TokenLimitCompletion, 1024, "max_completion_tokens"},
 		{TokenLimitLegacy, 1024, "max_tokens"},
-		{TokenLimitCompletion, 0, ""},
-		{TokenLimitLegacy, 0, ""},
+		{TokenLimitCompletion, 0, "max_completion_tokens"},
+		{TokenLimitLegacy, 0, "max_tokens"},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", tc.field, tc.limit), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

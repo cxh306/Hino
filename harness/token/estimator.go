@@ -56,7 +56,10 @@ func estimateText(text string) int {
 		asciiCharsPerToken + unicodeCount
 }
 
-func estimateMessage(message schema.Message) int {
+func estimateMessage(message *schema.Message) int {
+	if message == nil {
+		return 0
+	}
 	total := messageOverhead
 
 	total += estimateText(string(message.Role))

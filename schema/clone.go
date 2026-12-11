@@ -1,11 +1,17 @@
 package schema
 
 import (
+	"encoding/json"
+	"github.com/eino-contrib/jsonschema"
 	"maps"
 	"slices"
 )
 
-func (m Message) Clone() Message {
+func (src *Message) Clone() *Message {
+	if src == nil {
+		return nil
+	}
+	m := *src
 	m.ToolCalls = slices.Clone(m.ToolCalls)
 
 	for i := range m.ToolCalls {
@@ -15,7 +21,7 @@ func (m Message) Clone() Message {
 	m.ResponseMeta = m.ResponseMeta.Clone()
 	m.Extra = maps.Clone(m.Extra)
 
-	return m
+	return &m
 }
 
 func (t ToolInfo) Clone() ToolInfo {
@@ -95,6 +101,15 @@ func (p *ParamsOneOf) Clone() *ParamsOneOf {
 		jsonschema: p.jsonschema,
 	}
 
+	// Valid JSON Schema definitions are copied across binding boundaries.
+	if p.jsonschema != nil {
+		if raw, err := json.Marshal(p.jsonschema); err == nil {
+			var copied jsonschema.Schema
+			if json.Unmarshal(raw, &copied) == nil {
+				result.jsonschema = &copied
+			}
+		}
+	}
 	for name, param := range result.params {
 		result.params[name] = param.Clone()
 	}

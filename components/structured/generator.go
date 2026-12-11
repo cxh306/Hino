@@ -94,7 +94,7 @@ func Generate[T any](
 	}
 
 	// 2. 构造初始模型请求。
-	history := []schema.Message{schema.SystemMessage(buildSystemPrompt(string(raw))), schema.UserMessage(prompt)}
+	history := []*schema.Message{schema.SystemMessage(buildSystemPrompt(string(raw))), schema.UserMessage(prompt)}
 	opts := []model.Option{model.WithMaxTokens(generator.config.MaxOutputTokens), model.WithTemperature(float32(generator.config.Temperature)), model.WithTools(nil)}
 
 	remainingRepairs := generator.config.MaxRepairs
@@ -106,10 +106,7 @@ func Generate[T any](
 		}
 
 		// 4. 调用模型。
-		input := make([]*schema.Message, len(history))
-		for i := range history {
-			input[i] = &history[i]
-		}
+		input := history
 		response, err := generator.model.Generate(ctx, input, opts...)
 
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -155,7 +152,7 @@ func Generate[T any](
 		// 9. 将原始错误输出及纠错反馈加入历史。
 		history = append(
 			history,
-			schema.AssistantMessage(response.Content),
+			schema.AssistantMessage(response.Content, nil),
 			schema.UserMessage(feedback),
 		)
 	}

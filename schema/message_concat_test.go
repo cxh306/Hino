@@ -138,11 +138,11 @@ func TestConcatMessageResponseMeta(t *testing.T) {
 			ResponseMeta: &ResponseMeta{
 				FinishReason: "length",
 				Usage: &TokenUsage{
-					InputTokens:      100,
-					OutputTokens:     2,
-					CacheReadTokens:  30,
-					CacheWriteTokens: 5,
-					ReasoningTokens:  1,
+					PromptTokens:            100,
+					CompletionTokens:        2,
+					TotalTokens:             102,
+					PromptTokenDetails:      PromptTokenDetails{CachedTokens: 30, CacheWriteTokens: 5},
+					CompletionTokensDetails: CompletionTokensDetails{ReasoningTokens: 1},
 				},
 				LogProbs: &LogProbs{
 					Content: []LogProb{
@@ -155,11 +155,11 @@ func TestConcatMessageResponseMeta(t *testing.T) {
 			ResponseMeta: &ResponseMeta{
 				FinishReason: "stop",
 				Usage: &TokenUsage{
-					InputTokens:      100,
-					OutputTokens:     8,
-					CacheReadTokens:  20,
-					CacheWriteTokens: 10,
-					ReasoningTokens:  3,
+					PromptTokens:            100,
+					CompletionTokens:        8,
+					TotalTokens:             108,
+					PromptTokenDetails:      PromptTokenDetails{CachedTokens: 20, CacheWriteTokens: 10},
+					CompletionTokensDetails: CompletionTokensDetails{ReasoningTokens: 3},
 				},
 				LogProbs: &LogProbs{
 					Content: []LogProb{
@@ -171,7 +171,7 @@ func TestConcatMessageResponseMeta(t *testing.T) {
 		{
 			ResponseMeta: &ResponseMeta{
 				Usage: &TokenUsage{
-					OutputTokens: 5,
+					CompletionTokens: 5,
 				},
 			},
 		},
@@ -184,11 +184,11 @@ func TestConcatMessageResponseMeta(t *testing.T) {
 	meta := got.ResponseMeta
 
 	want := &TokenUsage{
-		InputTokens:      100,
-		OutputTokens:     8,
-		CacheReadTokens:  30,
-		CacheWriteTokens: 10,
-		ReasoningTokens:  3,
+		PromptTokens:            100,
+		CompletionTokens:        8,
+		TotalTokens:             108,
+		PromptTokenDetails:      PromptTokenDetails{CachedTokens: 30, CacheWriteTokens: 10},
+		CompletionTokensDetails: CompletionTokensDetails{ReasoningTokens: 3},
 	}
 
 	if meta == nil ||
@@ -459,12 +459,11 @@ func TestConcatToolCallExtraConflict(t *testing.T) {
 	}
 }
 
-func TestConcatMessageToolErrorStatus(t *testing.T) {
+func TestConcatMessageToolFragments(t *testing.T) {
 	index := 0
 
 	got, err := ConcatMessages([]*Message{
 		{
-			IsError: true,
 			ToolCalls: []ToolCall{
 				{Index: &index, Function: FunctionCall{Name: "search", Arguments: `{"query":`}},
 			},
@@ -480,8 +479,7 @@ func TestConcatMessageToolErrorStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !got.IsError ||
-		len(got.ToolCalls) != 1 ||
+	if len(got.ToolCalls) != 1 ||
 		got.ToolCalls[0].Function.Name != "search" ||
 		got.ToolCalls[0].Function.Arguments != `{"query":"Go"}` {
 		t.Fatalf("got %+v", got)
@@ -495,7 +493,7 @@ func TestConcatMessageOwnership(t *testing.T) {
 		},
 		ResponseMeta: &ResponseMeta{
 			Usage: &TokenUsage{
-				InputTokens: 10,
+				PromptTokens: 10,
 			},
 		},
 	}
@@ -509,10 +507,10 @@ func TestConcatMessageOwnership(t *testing.T) {
 	}
 
 	got.Extra["text"] = "changed"
-	got.ResponseMeta.Usage.InputTokens = 20
+	got.ResponseMeta.Usage.PromptTokens = 20
 
 	if original.Extra["text"] != "original" ||
-		original.ResponseMeta.Usage.InputTokens != 10 {
+		original.ResponseMeta.Usage.PromptTokens != 10 {
 		t.Fatal("input was modified")
 	}
 }
@@ -618,7 +616,7 @@ func TestConcatMessageStream(t *testing.T) {
 		ResponseMeta: &ResponseMeta{
 			FinishReason: "stop",
 			Usage: &TokenUsage{
-				OutputTokens: 2,
+				CompletionTokens: 2,
 			},
 		},
 	}, nil)
@@ -639,7 +637,7 @@ func TestConcatMessageStream(t *testing.T) {
 	if got.ResponseMeta == nil ||
 		got.ResponseMeta.FinishReason != "stop" ||
 		got.ResponseMeta.Usage == nil ||
-		got.ResponseMeta.Usage.OutputTokens != 2 {
+		got.ResponseMeta.Usage.CompletionTokens != 2 {
 		t.Fatal("incorrect response metadata")
 	}
 

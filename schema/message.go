@@ -19,9 +19,6 @@ type Message struct {
 	ResponseMeta     *ResponseMeta  `json:"response_meta,omitempty"`
 	ReasoningContent string         `json:"reasoning_content,omitempty"`
 	Extra            map[string]any `json:"extra,omitempty"`
-
-	// Hino tool execution status.
-	IsError bool `json:"is_error,omitempty"`
 }
 
 type FunctionCall struct {
@@ -37,37 +34,24 @@ type ToolCall struct {
 	Extra    map[string]any `json:"extra,omitempty"`
 }
 
-func SystemMessage(content string) Message {
-	return Message{
-		Role:    System,
-		Content: content,
-	}
+func SystemMessage(content string) *Message { return &Message{Role: System, Content: content} }
+func UserMessage(content string) *Message   { return &Message{Role: User, Content: content} }
+func AssistantMessage(content string, toolCalls []ToolCall) *Message {
+	return &Message{Role: Assistant, Content: content, ToolCalls: toolCalls}
 }
 
-func UserMessage(content string) Message {
-	return Message{
-		Role:    User,
-		Content: content,
-	}
-}
+type toolMessageOptions struct{ toolName string }
+type ToolMessageOption func(*toolMessageOptions)
 
-func AssistantMessage(
-	content string,
-	toolCalls ...ToolCall,
-) Message {
-	return Message{
-		Role:      Assistant,
-		Content:   content,
-		ToolCalls: toolCalls,
-	}
+func WithToolName(name string) ToolMessageOption {
+	return func(o *toolMessageOptions) { o.toolName = name }
 }
-
-func ToolMessage(result ToolResult) Message {
-	return Message{
-		Role:       Tool,
-		Content:    result.Content,
-		ToolCallID: result.CallID,
-		ToolName:   result.Name,
-		IsError:    result.IsError,
+func ToolMessage(content, toolCallID string, opts ...ToolMessageOption) *Message {
+	var o toolMessageOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
 	}
+	return &Message{Role: Tool, Content: content, ToolCallID: toolCallID, ToolName: o.toolName}
 }

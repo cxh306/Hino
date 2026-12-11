@@ -40,7 +40,7 @@ func TestPrepareWithinBudget(t *testing.T) {
 	manager := newTestManager(t, 100)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("hello"),
 		},
@@ -67,14 +67,14 @@ func TestPrepareTrimHistory(t *testing.T) {
 	manager := newTestManager(t, 30)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.SystemMessage("system"),
 
 			schema.UserMessage("first"),
-			schema.AssistantMessage("answer1"),
+			schema.AssistantMessage("answer1", nil),
 
 			schema.UserMessage("second"),
-			schema.AssistantMessage("answer2"),
+			schema.AssistantMessage("answer2", nil),
 
 			schema.UserMessage("third"),
 		},
@@ -85,7 +85,7 @@ func TestPrepareTrimHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []schema.Message{
+	want := []*schema.Message{
 		schema.SystemMessage("system"),
 		schema.UserMessage("third"),
 	}
@@ -106,11 +106,11 @@ func TestPrepareKeepLatestTurn(t *testing.T) {
 	manager := newTestManager(t, 40)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.SystemMessage("system"),
 
 			schema.UserMessage("old question"),
-			schema.AssistantMessage("old answer"),
+			schema.AssistantMessage("old answer", nil),
 
 			schema.UserMessage("check port"),
 			{
@@ -119,11 +119,7 @@ func TestPrepareKeepLatestTurn(t *testing.T) {
 					{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 				},
 			},
-			schema.ToolMessage(schema.ToolResult{
-				CallID:  "call_001",
-				Name:    "query_port",
-				Content: `{"occupied":true}`,
-			}),
+			schema.ToolMessage(`{"occupied":true}`, "call_001", schema.WithToolName("query_port")),
 		},
 	}
 
@@ -133,7 +129,7 @@ func TestPrepareKeepLatestTurn(t *testing.T) {
 	}
 
 	want := append(
-		[]schema.Message{request.History[0]},
+		[]*schema.Message{request.History[0]},
 		request.History[3:]...,
 	)
 
@@ -152,10 +148,10 @@ func TestPrepareKeepTools(t *testing.T) {
 	manager := newTestManager(t, 25)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("old"),
-			schema.AssistantMessage("answer"),
+			schema.AssistantMessage("answer", nil),
 			schema.UserMessage("current"),
 		},
 		ToolInfo: []schema.ToolInfo{
@@ -184,7 +180,7 @@ func TestPrepareOutputBudget(t *testing.T) {
 	manager := newTestManager(t, 100)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.UserMessage("hello"),
 		},
 	}
@@ -218,10 +214,10 @@ func TestPrepareOverflow(t *testing.T) {
 	manager := newTestManager(t, 10)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("old question"),
-			schema.AssistantMessage("old answer"),
+			schema.AssistantMessage("old answer", nil),
 			schema.UserMessage("current question"),
 		},
 	}
@@ -243,7 +239,7 @@ func TestPrepareIsolation(t *testing.T) {
 	manager := newTestManager(t, 100)
 
 	request := token.BudgetInput{
-		History: []schema.Message{
+		History: []*schema.Message{
 			schema.UserMessage("original"),
 		},
 		ToolInfo: []schema.ToolInfo{
@@ -275,33 +271,33 @@ func TestPrepareInvalidHistory(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		history []schema.Message
+		history []*schema.Message
 	}{
 		{
 			name: "empty",
 		},
 		{
 			name: "system_only",
-			history: []schema.Message{
+			history: []*schema.Message{
 				schema.SystemMessage("system"),
 			},
 		},
 		{
 			name: "assistant_without_user",
-			history: []schema.Message{
-				schema.AssistantMessage("answer"),
+			history: []*schema.Message{
+				schema.AssistantMessage("answer", nil),
 			},
 		},
 		{
 			name: "system_in_middle",
-			history: []schema.Message{
+			history: []*schema.Message{
 				schema.UserMessage("hello"),
 				schema.SystemMessage("system"),
 			},
 		},
 		{
 			name: "unknown_role",
-			history: []schema.Message{
+			history: []*schema.Message{
 				{Role: "unknown"},
 			},
 		},

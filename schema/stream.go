@@ -3,6 +3,8 @@ package schema
 import (
 	"errors"
 	"io"
+	"runtime"
+	"sync/atomic"
 )
 
 var ErrRecvAfterClosed = errors.New("recv after stream closed")
@@ -29,8 +31,10 @@ type streamItem[T any] struct {
 
 // stream 是单生产者、单消费者的底层流。
 type stream[T any] struct {
-	items  chan streamItem[T]
-	closed chan struct{}
+	items          chan streamItem[T]
+	closed         chan struct{}
+	automaticClose bool
+	closedFlag     uint32
 }
 
 // ============================
@@ -42,7 +46,8 @@ type StreamWriter[T any] struct {
 }
 
 type StreamReader[T any] struct {
-	typ readerType
+	typ            readerType
+	automaticClose bool
 
 	st  *stream[T]
 	ar  *arrayReader[T]
@@ -104,6 +109,7 @@ func (sw *StreamWriter[T]) Close() {
 // ============================
 
 func (sr *StreamReader[T]) Recv() (T, error) {
+	defer runtime.KeepAlive(sr)
 	switch sr.typ {
 	case readerTypeStream:
 		return sr.st.recv()
@@ -177,6 +183,9 @@ func (s *stream[T]) closeSend() {
 }
 
 func (s *stream[T]) closeRecv() {
+	if s.automaticClose && !atomic.CompareAndSwapUint32(&s.closedFlag, 0, 1) {
+		return
+	}
 	close(s.closed)
 }
 
@@ -208,6 +217,7 @@ type iStreamReader interface {
 	recvAny() (any, error)
 	copyAny(int) []iStreamReader
 	Close()
+	SetAutomaticClose()
 }
 
 func (sr *StreamReader[T]) recvAny() (any, error) {
@@ -241,4 +251,38 @@ func (sr *StreamReader[T]) toStream() *stream[T] {
 	default:
 		panic("impossible")
 	}
+}
+
+// SetAutomaticClose enables automatic release of abandoned readers. Call before
+// sharing or consuming the reader; configuration is not concurrency safe.
+func (sr *StreamReader[T]) SetAutomaticClose() {
+	if sr.automaticClose {
+		return
+	}
+	sr.automaticClose = true
+	switch sr.typ {
+	case readerTypeArray:
+		return
+	case readerTypeStream:
+		sr.st.automaticClose = true
+	case readerTypeMultiStream:
+		for _, st := range sr.msr.sts {
+			st.automaticClose = true
+		}
+	case readerTypeWithConvert:
+		sr.srw.sr.SetAutomaticClose()
+	case readerTypeChild:
+		sr.csr.parent.sr.SetAutomaticClose()
+	}
+	runtime.SetFinalizer(sr, func(r *StreamReader[T]) { r.Close() })
+}
+
+// transferAutomaticClose relinquishes the wrapper finalizer when merge extracts
+// its underlying streams. The merged wrapper becomes the owner.
+func (sr *StreamReader[T]) transferAutomaticClose() bool {
+	if !sr.automaticClose {
+		return false
+	}
+	runtime.SetFinalizer(sr, nil)
+	return true
 }

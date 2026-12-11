@@ -3,7 +3,6 @@ package builtin
 import (
 	"fmt"
 
-	"hino/components/structured"
 	"hino/components/tool"
 )
 
@@ -13,20 +12,15 @@ type Config struct {
 }
 
 func NewTools(
-	registry *structured.SchemaRegistry,
 	config Config,
 ) ([]tool.InvokableTool, error) {
-	if registry == nil {
-		return nil, fmt.Errorf("schema registry is required")
-	}
 
-	portTool, err := NewQueryPortTool(registry)
+	portTool, err := NewQueryPortTool()
 	if err != nil {
 		return nil, fmt.Errorf("create query_port: %w", err)
 	}
 
 	configTool, err := NewReadConfigTool(
-		registry,
 		config.ConfigRoot,
 	)
 	if err != nil {
@@ -34,7 +28,6 @@ func NewTools(
 	}
 
 	logTool, err := NewReadLogTool(
-		registry,
 		config.LogRoot,
 	)
 	if err != nil {

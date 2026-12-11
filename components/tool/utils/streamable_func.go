@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"hino/components/structured"
 	"hino/components/tool"
 	"hino/schema"
 )
@@ -29,7 +28,6 @@ type streamableTool[T, D any] struct {
 var _ tool.StreamableTool = (*streamableTool[struct{}, struct{}])(nil)
 
 func InferStreamTool[T, D any](
-	registry *structured.SchemaRegistry,
 	name, desc string,
 	fn StreamFunc[T, D],
 	opts ...Option,
@@ -42,7 +40,6 @@ func InferStreamTool[T, D any](
 	}
 
 	return InferOptionableStreamTool(
-		registry,
 		name,
 		desc,
 		func(
@@ -57,7 +54,6 @@ func InferStreamTool[T, D any](
 }
 
 func InferOptionableStreamTool[T, D any](
-	registry *structured.SchemaRegistry,
 	name, desc string,
 	fn OptionableStreamFunc[T, D],
 	opts ...Option,
@@ -69,8 +65,7 @@ func InferOptionableStreamTool[T, D any](
 		)
 	}
 
-	core, err := inferCore[T](
-		registry, name, desc, opts...,
+	core, err := inferCore[T](name, desc, opts...,
 	)
 
 	if err != nil {
@@ -83,52 +78,17 @@ func InferOptionableStreamTool[T, D any](
 	}, nil
 }
 
-func NewStreamTool[T, D any](
-	info *schema.ToolInfo,
-	fn StreamFunc[T, D],
-) (tool.StreamableTool, error) {
-	if fn == nil {
-		return nil, fmt.Errorf(
-			"%w: nil stream function",
-			tool.ErrInvalidConfig,
-		)
-	}
-
-	return newOptionableStreamTool(
-		info,
-		func(
-			ctx context.Context,
-			input T,
-			_ ...tool.Option,
-		) (*schema.StreamReader[D], error) {
-			return fn(ctx, input)
-		},
-	)
+func NewStreamTool[T, D any](info *schema.ToolInfo, fn StreamFunc[T, D], opts ...Option) tool.StreamableTool {
+	return newOptionableStreamTool(info, func(ctx context.Context, input T, _ ...tool.Option) (*schema.StreamReader[D], error) {
+		if fn == nil {
+			return nil, fmt.Errorf("%w: nil stream function", tool.ErrInvalidConfig)
+		}
+		return fn(ctx, input)
+	}, opts...)
 }
-
-func newOptionableStreamTool[T, D any](
-	info *schema.ToolInfo,
-	fn OptionableStreamFunc[T, D],
-) (tool.StreamableTool, error) {
-	if fn == nil {
-		return nil, fmt.Errorf(
-			"%w: nil stream function",
-			tool.ErrInvalidConfig,
-		)
-	}
-
-	core, err := newCore[T](info)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return &streamableTool[T, D]{
-		toolCore: core,
-		fn:       fn,
-	}, nil
+func newOptionableStreamTool[T, D any](info *schema.ToolInfo, fn OptionableStreamFunc[T, D], opts ...Option) tool.StreamableTool {
+	return &streamableTool[T, D]{toolCore: newCore[T](info, opts...), fn: fn}
 }
-
 func (s *streamableTool[T, D]) StreamableRun(
 	ctx context.Context,
 	arguments string,
@@ -153,7 +113,7 @@ func (s *streamableTool[T, D]) StreamableRun(
 		return nil, fmt.Errorf(
 			"%w: tool %q: %w",
 			tool.ErrToolExecution,
-			s.info.Name,
+			s.name(),
 			err,
 		)
 	}
@@ -162,7 +122,7 @@ func (s *streamableTool[T, D]) StreamableRun(
 		return nil, fmt.Errorf(
 			"%w: tool %q returned nil stream",
 			tool.ErrToolExecution,
-			s.info.Name,
+			s.name(),
 		)
 	}
 
@@ -178,7 +138,7 @@ func (s *streamableTool[T, D]) StreamableRun(
 				return "", err
 			}
 
-			return marshalString(output)
+			return s.encode(ctx, output)
 		},
 	), nil
 }

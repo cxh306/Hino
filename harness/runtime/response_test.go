@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"errors"
+	"hino/components/tool"
 	"testing"
 
 	"hino/schema"
@@ -15,7 +16,7 @@ func TestValidateModelResponse(t *testing.T) {
 	}{
 		{
 			name:     "valid_stop",
-			response: testResponse(schema.AssistantMessage("answer"), schema.FinishStop, nil),
+			response: testResponse(schema.AssistantMessage("answer", nil), schema.FinishStop, nil),
 		},
 		{
 			name: "valid_tool_calls",
@@ -40,12 +41,12 @@ func TestValidateModelResponse(t *testing.T) {
 		},
 		{
 			name:     "empty_answer",
-			response: testResponse(schema.AssistantMessage(" "), schema.FinishStop, nil),
+			response: testResponse(schema.AssistantMessage(" ", nil), schema.FinishStop, nil),
 			wantErr:  ErrInvalidModelResponse,
 		},
 		{
 			name: "stop_contains_tool_calls",
-			response: testResponse(schema.Message{
+			response: testResponse(&schema.Message{
 				Role:    schema.Assistant,
 				Content: "answer",
 				ToolCalls: []schema.ToolCall{
@@ -61,17 +62,17 @@ func TestValidateModelResponse(t *testing.T) {
 		},
 		{
 			name:     "truncated",
-			response: testResponse(schema.AssistantMessage("partial"), schema.FinishLength, nil),
+			response: testResponse(schema.AssistantMessage("partial", nil), schema.FinishLength, nil),
 			wantErr:  ErrModelOutputTruncated,
 		},
 		{
 			name:     "refused",
-			response: testResponse(schema.AssistantMessage(""), schema.FinishRefusal, nil),
+			response: testResponse(schema.AssistantMessage("", nil), schema.FinishRefusal, nil),
 			wantErr:  ErrModelRefused,
 		},
 		{
 			name:     "unknown_finish_reason",
-			response: testResponse(schema.AssistantMessage("answer"), schema.FinishUnknown, nil),
+			response: testResponse(schema.AssistantMessage("answer", nil), schema.FinishUnknown, nil),
 			wantErr:  ErrInvalidModelResponse,
 		},
 	}
@@ -99,33 +100,33 @@ func TestValidateToolResults(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		results []schema.ToolResult
+		results []tool.ExecutionResult
 		wantErr error
 	}{
 		{
 			name: "valid",
-			results: []schema.ToolResult{
+			results: []tool.ExecutionResult{
 				{CallID: "1", Name: "query_port"},
 				{CallID: "2", Name: "read_log"},
 			},
 		},
 		{
 			name: "tool_error_is_valid",
-			results: []schema.ToolResult{
+			results: []tool.ExecutionResult{
 				{CallID: "1", Name: "query_port", IsError: true},
 				{CallID: "2", Name: "read_log"},
 			},
 		},
 		{
 			name: "missing_result",
-			results: []schema.ToolResult{
+			results: []tool.ExecutionResult{
 				{CallID: "1", Name: "query_port"},
 			},
 			wantErr: ErrInvalidToolResults,
 		},
 		{
 			name: "wrong_order",
-			results: []schema.ToolResult{
+			results: []tool.ExecutionResult{
 				{CallID: "2", Name: "read_log"},
 				{CallID: "1", Name: "query_port"},
 			},
@@ -133,7 +134,7 @@ func TestValidateToolResults(t *testing.T) {
 		},
 		{
 			name: "wrong_name",
-			results: []schema.ToolResult{
+			results: []tool.ExecutionResult{
 				{CallID: "1", Name: "read_config"},
 				{CallID: "2", Name: "read_log"},
 			},

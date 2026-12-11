@@ -119,7 +119,7 @@ func (a *Agent) runPlanned(
 		if verification.Passed {
 			err := state.AppendMessages(
 				schema.UserMessage(goal),
-				schema.AssistantMessage(answer),
+				schema.AssistantMessage(answer, nil),
 			)
 			if err != nil {
 				return finish("", err)
@@ -334,7 +334,7 @@ Requirements:
 	}
 
 	request := a.newRequest(
-		[]schema.Message{
+		[]*schema.Message{
 			schema.SystemMessage(systemPrompt),
 			schema.UserMessage(string(data)),
 		},

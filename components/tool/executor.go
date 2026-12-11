@@ -71,7 +71,7 @@ func NewExecutor(
 func (e *Executor) Execute(
 	ctx context.Context,
 	calls []schema.ToolCall,
-) ([]schema.ToolResult, error) {
+) ([]ExecutionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -185,8 +185,8 @@ func (e *Executor) validateCalls(
 func (e *Executor) executeOne(
 	ctx context.Context,
 	task executionTask,
-) (result schema.ToolResult) {
-	result = schema.ToolResult{
+) (result ExecutionResult) {
+	result = ExecutionResult{
 		CallID: task.call.ID,
 		Name:   task.call.Function.Name,
 	}
@@ -245,8 +245,8 @@ func (e *Executor) executeOne(
 func (e *Executor) executeSequential(
 	ctx context.Context,
 	tasks []executionTask,
-) ([]schema.ToolResult, error) {
-	results := make([]schema.ToolResult, len(tasks))
+) ([]ExecutionResult, error) {
+	results := make([]ExecutionResult, len(tasks))
 
 	for i, task := range tasks {
 		if err := ctx.Err(); err != nil {
@@ -267,8 +267,8 @@ func (e *Executor) executeSequential(
 func (e *Executor) executeParallel(
 	ctx context.Context,
 	tasks []executionTask,
-) ([]schema.ToolResult, error) {
-	results := make([]schema.ToolResult, len(tasks))
+) ([]ExecutionResult, error) {
+	results := make([]ExecutionResult, len(tasks))
 
 	workerCount := min(
 		e.config.MaxConcurrent,

@@ -30,10 +30,10 @@ func toChatRequest(input []*schema.Message, opts *model.Options, tokenLimitField
 			return chatRequest{}, fmt.Errorf("top_p must be between 0 and 1")
 		}
 	}
-	var limit int
+	var limit *int
 	if opts.MaxTokens != nil {
-		limit = *opts.MaxTokens
-		if limit < 0 {
+		limit = opts.MaxTokens
+		if *limit < 0 {
 			return chatRequest{}, fmt.Errorf("max tokens cannot be negative")
 		}
 	}
@@ -49,7 +49,7 @@ func toChatRequest(input []*schema.Message, opts *model.Options, tokenLimitField
 		if msg == nil {
 			return chatRequest{}, fmt.Errorf("nil message at %d", i)
 		}
-		converted, err := toChatMessage(*msg)
+		converted, err := toChatMessage(msg)
 		if err != nil {
 			return chatRequest{}, fmt.Errorf("message %d: %w", i, err)
 		}
@@ -131,7 +131,7 @@ func toChatTools(tools []*schema.ToolInfo) ([]chatTool, error) {
 	return out, nil
 }
 
-func toChatMessage(message schema.Message) (chatMessage, error) {
+func toChatMessage(message *schema.Message) (chatMessage, error) {
 	out := chatMessage{Role: string(message.Role), Name: message.Name}
 	content := message.Content
 	switch out.Role {
@@ -167,7 +167,7 @@ func toChatMessage(message schema.Message) (chatMessage, error) {
 			return chatMessage{}, fmt.Errorf("invalid tool message")
 		}
 		out.ToolCallID = message.ToolCallID
-		out.Content = &content // IsError is internal; Content must carry the error information.
+		out.Content = &content
 	default:
 		return chatMessage{}, fmt.Errorf("unsupported message role")
 	}
@@ -198,17 +198,7 @@ func fromChatResponse(response chatResponse) (*schema.Message, error) {
 		if len(choice.Message.ToolCalls) == 0 {
 			return nil, fmt.Errorf("tool_calls finish reason without tool calls")
 		}
-		ids := map[string]bool{}
-		for _, c := range choice.Message.ToolCalls {
-			if c.Type != "function" || strings.TrimSpace(c.ID) == "" || strings.TrimSpace(c.Function.Name) == "" {
-				return nil, fmt.Errorf("invalid function tool call")
-			}
-			if ids[c.ID] {
-				return nil, fmt.Errorf("duplicate tool call ID")
-			}
-			ids[c.ID] = true
-			msg.ToolCalls = append(msg.ToolCalls, schema.ToolCall{ID: c.ID, Type: c.Type, Function: schema.FunctionCall{Name: c.Function.Name, Arguments: c.Function.Arguments}})
-		}
+
 	case schema.FinishStop:
 		if len(choice.Message.ToolCalls) != 0 {
 			return nil, fmt.Errorf("stop finish reason with tool calls")
@@ -217,7 +207,20 @@ func fromChatResponse(response chatResponse) (*schema.Message, error) {
 			return nil, fmt.Errorf("stop finish reason without content")
 		}
 	}
-	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(finish)}
+	ids := map[string]bool{}
+	for i, c := range choice.Message.ToolCalls {
+		if c.Type != "" && c.Type != "function" {
+			return nil, fmt.Errorf("invalid function tool type")
+		}
+		if finish == schema.FinishToolCalls && (strings.TrimSpace(c.ID) == "" || strings.TrimSpace(c.Function.Name) == "" || ids[c.ID]) {
+			return nil, fmt.Errorf("invalid or duplicate function tool call")
+		}
+		ids[c.ID] = true
+		index := i
+		msg.ToolCalls = append(msg.ToolCalls, schema.ToolCall{Index: &index, ID: c.ID, Type: "function", Function: schema.FunctionCall{Name: c.Function.Name, Arguments: c.Function.Arguments}})
+	}
+
+	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(finish), LogProbs: choice.LogProbs}
 	if response.Usage != nil {
 		u := fromChatUsage(*response.Usage)
 		msg.ResponseMeta.Usage = &u
@@ -241,13 +244,16 @@ func fromFinishReason(reason string) schema.FinishReason {
 }
 
 func fromChatUsage(usage chatUsage) schema.TokenUsage {
-	out := schema.TokenUsage{InputTokens: usage.PromptTokens, OutputTokens: usage.CompletionTokens}
+	out := schema.TokenUsage{PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens, TotalTokens: usage.PromptTokens + usage.CompletionTokens}
+	if usage.TotalTokens != nil {
+		out.TotalTokens = *usage.TotalTokens
+	}
 	if usage.PromptTokensDetails != nil {
-		out.CacheReadTokens = usage.PromptTokensDetails.CachedTokens
-		out.CacheWriteTokens = usage.PromptTokensDetails.CacheWriteTokens
+		out.PromptTokenDetails.CachedTokens = usage.PromptTokensDetails.CachedTokens
+		out.PromptTokenDetails.CacheWriteTokens = usage.PromptTokensDetails.CacheWriteTokens
 	}
 	if usage.CompletionTokensDetails != nil {
-		out.ReasoningTokens = usage.CompletionTokensDetails.ReasoningTokens
+		out.CompletionTokensDetails.ReasoningTokens = usage.CompletionTokensDetails.ReasoningTokens
 	}
 	return out
 }

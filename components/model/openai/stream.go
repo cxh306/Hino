@@ -115,6 +115,12 @@ func decodeChatStream(r io.Reader, send func(*schema.Message) bool) error {
 			return false, fmt.Errorf("%w: invalid choice or choice after finish", ErrInvalidStream)
 		}
 		c := chunk.Choices[0]
+		if c.LogProbs != nil {
+			if msg.ResponseMeta == nil {
+				msg.ResponseMeta = &schema.ResponseMeta{}
+			}
+			msg.ResponseMeta.LogProbs = c.LogProbs
+		}
 		d := c.Delta
 		if d.Role != "" && d.Role != "assistant" {
 			return false, fmt.Errorf("%w: invalid role", ErrInvalidStream)
@@ -143,7 +149,7 @@ func decodeChatStream(r io.Reader, send func(*schema.Message) bool) error {
 			}
 			identities[tc.Index] = id
 			index := tc.Index
-			msg.ToolCalls = append(msg.ToolCalls, schema.ToolCall{Index: &index, ID: tc.ID, Type: tc.Type, Function: schema.FunctionCall{Name: tc.Function.Name, Arguments: tc.Function.Arguments}})
+			msg.ToolCalls = append(msg.ToolCalls, schema.ToolCall{Index: &index, ID: tc.ID, Type: "function", Function: schema.FunctionCall{Name: tc.Function.Name, Arguments: tc.Function.Arguments}})
 		}
 		if c.FinishReason != "" {
 			finish = c.FinishReason

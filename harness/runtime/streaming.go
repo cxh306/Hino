@@ -94,10 +94,7 @@ func (a *Agent) RunPlannedStream(
 
 // generate 根据当前执行方式选择 Generate 或 Stream。
 func (a *Agent) generate(ctx context.Context, state *RunState, request token.BudgetInput, phase ModelPhase) (*schema.Message, error) {
-	input := make([]*schema.Message, len(request.History))
-	for i := range request.History {
-		input[i] = &request.History[i]
-	}
+	input := request.History
 	tools := make([]*schema.ToolInfo, len(request.ToolInfo))
 	for i := range request.ToolInfo {
 		tools[i] = &request.ToolInfo[i]

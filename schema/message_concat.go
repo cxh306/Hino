@@ -84,8 +84,6 @@ func ConcatMessages(
 			msg.ResponseMeta,
 		)
 
-		result.IsError =
-			result.IsError || msg.IsError
 	}
 
 	result.Content = content.String()
@@ -359,24 +357,25 @@ func mergeResponseMeta(
 }
 
 func mergeTokenUsage(dst, src *TokenUsage) {
-	dst.InputTokens = max(
-		dst.InputTokens, src.InputTokens,
+	dst.TotalTokens = max(dst.TotalTokens, src.TotalTokens)
+	dst.PromptTokens = max(
+		dst.PromptTokens, src.PromptTokens,
 	)
 
-	dst.OutputTokens = max(
-		dst.OutputTokens, src.OutputTokens,
+	dst.CompletionTokens = max(
+		dst.CompletionTokens, src.CompletionTokens,
 	)
 
-	dst.CacheReadTokens = max(
-		dst.CacheReadTokens, src.CacheReadTokens,
+	dst.PromptTokenDetails.CachedTokens = max(
+		dst.PromptTokenDetails.CachedTokens, src.PromptTokenDetails.CachedTokens,
 	)
 
-	dst.CacheWriteTokens = max(
-		dst.CacheWriteTokens, src.CacheWriteTokens,
+	dst.PromptTokenDetails.CacheWriteTokens = max(
+		dst.PromptTokenDetails.CacheWriteTokens, src.PromptTokenDetails.CacheWriteTokens,
 	)
 
-	dst.ReasoningTokens = max(
-		dst.ReasoningTokens, src.ReasoningTokens,
+	dst.CompletionTokensDetails.ReasoningTokens = max(
+		dst.CompletionTokensDetails.ReasoningTokens, src.CompletionTokensDetails.ReasoningTokens,
 	)
 }
 

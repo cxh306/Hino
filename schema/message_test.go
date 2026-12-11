@@ -4,13 +4,13 @@ import "testing"
 
 func TestMessageRoles(t *testing.T) {
 	cases := []struct {
-		message Message
+		message *Message
 		role    RoleType
 	}{
 		{SystemMessage("system"), System},
 		{UserMessage("question"), User},
-		{AssistantMessage("answer"), Assistant},
-		{ToolMessage(ToolResult{}), Tool},
+		{AssistantMessage("answer", nil), Assistant},
+		{ToolMessage("", ""), Tool},
 	}
 
 	for _, tc := range cases {
@@ -28,7 +28,7 @@ func TestMessageToolCallCorrelation(t *testing.T) {
 
 	assistant := AssistantMessage(
 		"",
-		ToolCall{
+		[]ToolCall{{
 			Index: &index,
 			ID:    "call_1",
 			Type:  "function",
@@ -36,14 +36,9 @@ func TestMessageToolCallCorrelation(t *testing.T) {
 				Name:      "search",
 				Arguments: `{"query":"Go"}`,
 			},
-		},
+		}},
 	)
-
-	result := ToolMessage(ToolResult{
-		CallID:  "call_1",
-		Name:    "search",
-		Content: "result",
-	})
+	result := ToolMessage("result", "call_1", WithToolName("search"))
 
 	if len(assistant.ToolCalls) != 1 {
 		t.Fatal("missing tool call")
@@ -67,13 +62,12 @@ func TestMessageToolCallCorrelation(t *testing.T) {
 func TestMessagePartialArguments(t *testing.T) {
 	message := AssistantMessage(
 		"",
-		ToolCall{
+		[]ToolCall{{
 			Function: FunctionCall{
 				Arguments: `{"query":`,
 			},
-		},
+		}},
 	)
-
 	if message.ToolCalls[0].Function.Arguments !=
 		`{"query":` {
 		t.Fatal("partial arguments lost")
@@ -99,7 +93,7 @@ func TestMessageClone(t *testing.T) {
 		},
 		ResponseMeta: &ResponseMeta{
 			Usage: &TokenUsage{
-				InputTokens: 10,
+				PromptTokens: 10,
 			},
 			LogProbs: &LogProbs{
 				Content: []LogProb{
@@ -122,7 +116,7 @@ func TestMessageClone(t *testing.T) {
 	*cloned.ToolCalls[0].Index = 1
 	cloned.ToolCalls[0].Extra["source"] = "changed"
 	cloned.Extra["model"] = "changed"
-	cloned.ResponseMeta.Usage.InputTokens = 20
+	cloned.ResponseMeta.Usage.PromptTokens = 20
 	cloned.ResponseMeta.LogProbs.Content[0].Bytes[0] = 0
 	cloned.ResponseMeta.LogProbs.Content[0].
 		TopLogProbs[0].Bytes[0] = 0
@@ -139,7 +133,7 @@ func TestMessageClone(t *testing.T) {
 		t.Fatal("shared message extra map")
 	}
 
-	if original.ResponseMeta.Usage.InputTokens != 10 {
+	if original.ResponseMeta.Usage.PromptTokens != 10 {
 		t.Fatal("shared usage")
 	}
 

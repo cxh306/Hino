@@ -127,7 +127,7 @@ func (a *Agent) startRun(
 		return nil, ErrInvalidPrompt
 	}
 
-	history := make([]schema.Message, 0, 2)
+	history := make([]*schema.Message, 0, 2)
 
 	if strings.TrimSpace(a.config.SystemPrompt) != "" {
 		history = append(
@@ -158,7 +158,7 @@ func (a *Agent) startRun(
 }
 
 func (a *Agent) newRequest(
-	history []schema.Message,
+	history []*schema.Message,
 	toolInfos []schema.ToolInfo,
 ) token.BudgetInput {
 	return token.BudgetInput{
@@ -214,23 +214,23 @@ func (a *Agent) executeTurn(
 	allowTools bool,
 	phase ModelPhase,
 ) (
-	message schema.Message,
+	message *schema.Message,
 	done bool,
 	err error,
 ) {
 	if err := ctx.Err(); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 1. Context 管理。
 	prepared, _, err := a.contextMgr.Prepare(request)
 	if err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 2. 消费模型调用预算。
 	if err := state.Budget().ConsumeModelCall(); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	modelCall := state.Budget().ModelCalls()
@@ -241,7 +241,7 @@ func (a *Agent) executeTurn(
 		Phase:     phase,
 		ModelCall: modelCall,
 	}); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 4. 调用模型。
@@ -254,17 +254,17 @@ func (a *Agent) executeTurn(
 		phase,
 	)
 	if err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	if response == nil {
-		return schema.Message{}, false, ErrInvalidModelResponse
+		return nil, false, ErrInvalidModelResponse
 	}
 
 	finish, usage := modelMetadata(response)
 	// 5. 创建 StepRecord。
 	step := StepRecord{
-		Message:      *response,
+		Message:      response,
 		FinishReason: finish,
 		Usage:        usage,
 		StartedAt:    startedAt,
@@ -275,7 +275,7 @@ func (a *Agent) executeTurn(
 
 		if recordErr := state.RecordStep(step); recordErr != nil {
 			err = errors.Join(err, recordErr)
-			message = schema.Message{}
+			message = nil
 			done = false
 		}
 	}()
@@ -288,32 +288,32 @@ func (a *Agent) executeTurn(
 		FinishReason: finish,
 		Usage:        usage,
 	}); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	if err := ctx.Err(); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 7. 校验完整模型响应。
 	if err := validateModelResponse(response); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 8. 模型结束当前任务。
 	if finish == schema.FinishStop {
-		return *response, true, nil
+		return response, true, nil
 	}
 
 	if !allowTools {
-		return schema.Message{}, false, ErrUnexpectedToolCalls
+		return nil, false, ErrUnexpectedToolCalls
 	}
 
 	// 9. 消费工具调用预算。
 	calls := response.ToolCalls
 
 	if err := state.Budget().ConsumeToolCalls(len(calls)); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	toolNames := make([]string, 0, len(calls))
@@ -329,32 +329,32 @@ func (a *Agent) executeTurn(
 		ModelCall: modelCall,
 		ToolNames: toolNames,
 	}); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 11. 执行工具。
 	results, err := a.executor.Execute(ctx, calls)
 	if err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	step.ToolResults = results
 
 	// 12. 更新 History。
 	messages := make(
-		[]schema.Message,
+		[]*schema.Message,
 		0,
 		len(results)+1,
 	)
 
-	messages = append(messages, *response)
+	messages = append(messages, response)
 
 	errorCount := 0
 
 	for _, result := range results {
 		messages = append(
 			messages,
-			schema.ToolMessage(result),
+			schema.ToolMessage(result.Content, result.CallID, schema.WithToolName(result.Name)),
 		)
 
 		if result.IsError {
@@ -363,7 +363,7 @@ func (a *Agent) executeTurn(
 	}
 
 	if err := state.AppendMessages(messages...); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
 	// 13. 发送 ToolBatchFinished。
@@ -374,10 +374,10 @@ func (a *Agent) executeTurn(
 		ToolNames:      toolNames,
 		ToolErrorCount: errorCount,
 	}); err != nil {
-		return schema.Message{}, false, err
+		return nil, false, err
 	}
 
-	return schema.Message{}, false, nil
+	return nil, false, nil
 }
 
 // finishRun 统一处理整个 Run 的终态。

@@ -40,7 +40,6 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 
 	// 3. 创建内置工具。
 	tools, err := builtin.NewTools(
-		schemaRegistry,
 		builtin.Config{
 			ConfigRoot: config.ConfigRoot,
 			LogRoot:    config.LogRoot,

@@ -139,7 +139,7 @@ func TestOpenAIModelStream(t *testing.T) {
 		t.Fatal("unexpected finish reason")
 	}
 
-	if response.ResponseMeta.Usage.TotalTokens() != 15 {
+	if response.ResponseMeta.Usage.TotalTokens != 15 {
 		t.Fatal("usage was lost")
 	}
 }
