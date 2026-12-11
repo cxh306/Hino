@@ -104,3 +104,26 @@ func GetImplSpecificOptions[T any](
 
 	return base
 }
+
+func WithTools(tools []*schema.ToolInfo) Option {
+	if tools == nil {
+		tools = []*schema.ToolInfo{}
+	}
+	return Option{
+		apply: func(opts *Options) {
+			opts.Tools = tools
+		},
+	}
+}
+
+func WithToolChoice(
+	toolChoice schema.ToolChoice,
+	allowedToolNames ...string,
+) Option {
+	return Option{
+		apply: func(opts *Options) {
+			opts.ToolChoice = &toolChoice
+			opts.AllowedToolNames = allowedToolNames
+		},
+	}
+}

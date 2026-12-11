@@ -26,19 +26,21 @@ type BaseModel[M messageType] interface {
 
 type BaseChatModel = BaseModel[*schema.Message]
 
-// LegacyToolBindingChatModel is temporarily named
-// to avoid conflicting with Hino's existing ChatModel.
-//
 // Deprecated: Use ToolCallingChatModel instead.
+// BindTools mutates the receiver.
+// BindTools and Generate are not atomic.
 type LegacyToolBindingChatModel interface {
 	BaseChatModel
 
 	BindTools(tools []*schema.ToolInfo) error
 }
 
+// ToolCallingChatModel supports non-mutating tool binding.
 type ToolCallingChatModel interface {
 	BaseChatModel
 
+	// WithTools returns a new model instance
+	// without modifying the receiver.
 	WithTools(
 		tools []*schema.ToolInfo,
 	) (ToolCallingChatModel, error)
