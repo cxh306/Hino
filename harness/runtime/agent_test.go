@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hino/components/tool/utils"
 	"testing"
 
 	"hino/components/model"
@@ -98,26 +99,28 @@ type testPortOutput struct {
 
 func newPortRegistry(
 	t *testing.T,
-	handler tool.Handler[testPortInput, testPortOutput],
+	handler utils.InvokeFunc[testPortInput, testPortOutput],
 ) *tool.Registry {
 	t.Helper()
 
 	registry := tool.NewRegistry()
 
-	portTool, err := tool.NewGenericTool(
+	portTool, err := utils.InferTool(
 		structured.NewSchemaRegistry(),
-		tool.Config{
-			Name:         "query_port",
-			Description:  "Check port status",
-			ParallelSafe: true,
-		},
+		"query_port",
+		"Check port status",
 		handler,
+		utils.WithParallelSafe(true),
 	)
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := registry.Register(context.Background(), portTool); err != nil {
+	if err := registry.Register(
+		context.Background(),
+		portTool,
+	); err != nil {
 		t.Fatal(err)
 	}
 

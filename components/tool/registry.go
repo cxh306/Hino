@@ -4,11 +4,20 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"regexp"
 	"sort"
 	"sync"
 
 	"hino/schema"
 )
+
+var toolNamePattern = regexp.MustCompile(
+	`^[a-zA-Z0-9_-]{1,64}$`,
+)
+
+func ValidToolName(name string) bool {
+	return toolNamePattern.MatchString(name)
+}
 
 type Registry struct {
 	mu    sync.RWMutex

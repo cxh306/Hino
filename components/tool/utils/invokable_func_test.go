@@ -1,13 +1,15 @@
-package tool
+package utils
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	tool2 "hino/components/tool"
 	"testing"
 
 	"hino/components/structured"
+	"hino/components/tool"
 	"hino/schema"
 )
 
@@ -31,25 +33,23 @@ func addHandler(
 
 func newAddTool(
 	t *testing.T,
-	handler Handler[addInput, addOutput],
-) *GenericTool[addInput, addOutput] {
-
+	handler InvokeFunc[addInput, addOutput],
+) tool.InvokableTool {
 	t.Helper()
 
-	tool, err := NewGenericTool(
+	result, err := InferTool(
 		structured.NewSchemaRegistry(),
-		Config{
-			Name:         "add",
-			Description:  "Calculate the sum of two integers",
-			ParallelSafe: true,
-		},
+		"add",
+		"Calculate the sum of two integers",
 		handler,
+		WithParallelSafe(true),
 	)
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return tool
+	return result
 }
 
 // 1. 验证工具元数据。
@@ -180,7 +180,7 @@ func TestGenericToolInvalidArguments(t *testing.T) {
 				tt.args,
 			)
 
-			if !errors.Is(err, ErrInvalidArguments) {
+			if !errors.Is(err, tool2.ErrInvalidArguments) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
@@ -221,7 +221,7 @@ func TestGenericToolHandlerError(t *testing.T) {
 		`{"a":10,"b":20}`,
 	)
 
-	if !errors.Is(err, ErrToolExecution) {
+	if !errors.Is(err, tool2.ErrToolExecution) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -244,12 +244,10 @@ func TestGenericToolEncodeError(t *testing.T) {
 		return make(chan int), nil
 	}
 
-	tool, err := NewGenericTool(
+	tool, err := InferTool(
 		structured.NewSchemaRegistry(),
-		Config{
-			Name:        "invalid_output",
-			Description: "Return an unsupported output type",
-		},
+		"invalid_output",
+		"Return an unsupported output type",
 		handler,
 	)
 	if err != nil {
@@ -261,7 +259,7 @@ func TestGenericToolEncodeError(t *testing.T) {
 		`{"a":10,"b":20}`,
 	)
 
-	if !errors.Is(err, ErrOutputEncode) {
+	if !errors.Is(err, tool2.ErrOutputEncode) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -378,65 +376,51 @@ func TestNewGenericToolInvalidConfig(t *testing.T) {
 	registry := structured.NewSchemaRegistry()
 
 	tests := []struct {
-		name     string
 		registry *structured.SchemaRegistry
-		config   Config
-		handler  Handler[addInput, addOutput]
+		name     string
+		desc     string
+		handler  InvokeFunc[addInput, addOutput]
 	}{
 		{
-			name:     "nil_registry",
+			name:     "add",
 			registry: nil,
-			config: Config{
-				Name:        "add",
-				Description: "Add integers",
-			},
-			handler: addHandler,
+			desc:     "Add integers",
+			handler:  addHandler,
 		},
 		{
-			name:     "nil_handler",
+			name:     "add",
 			registry: registry,
-			config: Config{
-				Name:        "add",
-				Description: "Add integers",
-			},
+			desc:     "Add integers",
 		},
 		{
-			name:     "empty_name",
 			registry: registry,
-			config: Config{
-				Description: "Add integers",
-			},
-			handler: addHandler,
+			desc:     "Add integers",
+			handler:  addHandler,
 		},
 		{
-			name:     "invalid_name",
+			name:     "add numbers",
 			registry: registry,
-			config: Config{
-				Name:        "add numbers",
-				Description: "Add integers",
-			},
-			handler: addHandler,
+			desc:     "Add integers",
+			handler:  addHandler,
 		},
 		{
-			name:     "empty_description",
+			name:     "add",
 			registry: registry,
-			config: Config{
-				Name:        "add",
-				Description: "   ",
-			},
-			handler: addHandler,
+			desc:     "   ",
+			handler:  addHandler,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewGenericTool(
+			_, err := InferTool(
 				tt.registry,
-				tt.config,
+				tt.name,
+				tt.desc,
 				tt.handler,
 			)
 
-			if !errors.Is(err, ErrInvalidConfig) {
+			if !errors.Is(err, tool2.ErrInvalidConfig) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
@@ -452,16 +436,14 @@ func TestNewGenericToolNonObjectInput(t *testing.T) {
 		return input * 2, nil
 	}
 
-	_, err := NewGenericTool(
+	_, err := InferTool(
 		structured.NewSchemaRegistry(),
-		Config{
-			Name:        "double",
-			Description: "Double a number",
-		},
+		"double",
+		"Double a number",
 		handler,
 	)
 
-	if !errors.Is(err, ErrInvalidConfig) {
+	if !errors.Is(err, tool2.ErrInvalidConfig) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

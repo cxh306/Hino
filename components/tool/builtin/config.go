@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"hino/components/tool/utils"
 
 	"hino/components/structured"
 	"hino/components/tool"
@@ -45,13 +46,11 @@ func NewReadConfigTool(
 		}, nil
 	}
 
-	return tool.NewGenericTool(
+	return utils.InferTool(
 		registry,
-		tool.Config{
-			Name:         "read_config",
-			Description:  "Read a permitted configuration file using a relative path",
-			ParallelSafe: true,
-		},
+		"read_config",
+		"Read a permitted configuration file using a relative path",
 		handler,
+		utils.WithParallelSafe(true),
 	)
 }

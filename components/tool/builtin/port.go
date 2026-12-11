@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hino/components/tool/utils"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -32,17 +33,14 @@ type QueryPortOutput struct {
 func NewQueryPortTool(
 	registry *structured.SchemaRegistry,
 ) (tool.InvokableTool, error) {
-	return tool.NewGenericTool(
+	return utils.InferTool(
 		registry,
-		tool.Config{
-			Name:         "query_port",
-			Description:  "Query visible local TCP listening processes by port",
-			ParallelSafe: true,
-		},
+		"query_port",
+		"Query visible local TCP listening processes by port",
 		queryPort,
+		utils.WithParallelSafe(true),
 	)
 }
-
 func queryPort(
 	ctx context.Context,
 	input QueryPortInput,

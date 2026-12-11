@@ -3,6 +3,7 @@ package tool
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -393,4 +394,23 @@ func TestRegistryZeroValue(t *testing.T) {
 	if registry.Len() != 1 {
 		t.Fatal("expected one registered tool")
 	}
+}
+
+func toolSchemaJSON(
+	t *testing.T,
+	info schema.ToolInfo,
+) []byte {
+	t.Helper()
+
+	sc, err := info.ToJSONSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := json.Marshal(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return raw
 }

@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"context"
+	"hino/components/tool/utils"
 	"strings"
 
 	"hino/components/structured"
@@ -58,14 +59,12 @@ func NewReadLogTool(
 		}, nil
 	}
 
-	return tool.NewGenericTool(
+	return utils.InferTool(
 		registry,
-		tool.Config{
-			Name:         "read_log",
-			Description:  "Read the last 1 to 200 lines of a permitted log file",
-			ParallelSafe: true,
-		},
+		"read_log",
+		"Read the last 1 to 200 lines of a permitted log file",
 		handler,
+		utils.WithParallelSafe(true),
 	)
 }
 
