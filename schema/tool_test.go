@@ -206,10 +206,6 @@ func TestToolInfoJSONRoundTrip(t *testing.T) {
 			original := ToolInfo{
 				Name:        "search",
 				Desc:        "search documents",
-				Description: "legacy description",
-				Parameters: json.RawMessage(
-					`{"type":"object"}`,
-				),
 				ParamsOneOf: tc.params,
 			}
 
@@ -228,10 +224,7 @@ func TestToolInfoJSONRoundTrip(t *testing.T) {
 			}
 
 			if decoded.Name != original.Name ||
-				decoded.Desc != original.Desc ||
-				decoded.Description != original.Description ||
-				string(decoded.Parameters) !=
-					string(original.Parameters) {
+				decoded.Desc != original.Desc {
 				t.Fatal("tool metadata lost")
 			}
 
@@ -289,9 +282,6 @@ func TestToolInfoJSONReset(t *testing.T) {
 
 func TestToolInfoClone(t *testing.T) {
 	original := ToolInfo{
-		Parameters: json.RawMessage(
-			`{"type":"object"}`,
-		),
 		ParamsOneOf: NewParamsOneOfByParams(
 			map[string]*ParameterInfo{
 				"query": {
@@ -306,7 +296,6 @@ func TestToolInfoClone(t *testing.T) {
 
 	cloned.params["query"].Type = Integer
 	cloned.params["query"].Enum[0] = "changed"
-	cloned.Parameters[0] = 'x'
 
 	if original.params["query"].Type != String {
 		t.Fatal("shared parameter node")
@@ -316,9 +305,6 @@ func TestToolInfoClone(t *testing.T) {
 		t.Fatal("shared enum")
 	}
 
-	if !json.Valid(original.Parameters) {
-		t.Fatal("shared legacy parameters")
-	}
 }
 
 func TestToolInfoCloneImmutableSchema(t *testing.T) {

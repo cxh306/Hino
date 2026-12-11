@@ -91,6 +91,10 @@ func (sw *StreamWriter[T]) Send(
 	return sw.stm.send(chunk, err)
 }
 
+// Done closes when the consumer closes its reader. Producers can use it
+// to cancel blocking external I/O even when no chunk is being sent.
+func (sw *StreamWriter[T]) Done() <-chan struct{} { return sw.stm.closed }
+
 func (sw *StreamWriter[T]) Close() {
 	sw.stm.closeSend()
 }

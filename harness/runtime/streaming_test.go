@@ -18,38 +18,24 @@ type scriptedStreamingModel struct {
 	streamCalls int
 }
 
-var _ model.StreamingChatModel = (*scriptedStreamingModel)(nil)
+var _ model.BaseChatModel = (*scriptedStreamingModel)(nil)
 
-func (m *scriptedStreamingModel) Stream(
-	ctx context.Context,
-	request schema.GenerateRequest,
-	onTextDelta func(string) error,
-) (*schema.GenerateResponse, error) {
+func (m *scriptedStreamingModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
 	m.streamCalls++
-
-	// 复用已有 MockModel 的预设响应。
-	response, err := m.scriptedModel.Generate(
-		ctx,
-		request,
-	)
+	msg, err := m.scriptedModel.Generate(ctx, input, opts...)
 	if err != nil {
 		return nil, err
 	}
-
-	if response == nil {
-		return nil, nil
+	if msg == nil {
+		return schema.StreamReaderFromArray([]*schema.Message{nil}), nil
 	}
-
-	// 模拟模型逐字输出。
-	if onTextDelta != nil {
-		for _, r := range response.Message.Content {
-			if err := onTextDelta(string(r)); err != nil {
-				return nil, err
-			}
-		}
+	var chunks []*schema.Message
+	for _, r := range msg.Content {
+		chunks = append(chunks, &schema.Message{Content: string(r)})
 	}
-
-	return response, nil
+	msg.Content = ""
+	chunks = append(chunks, msg)
+	return schema.StreamReaderFromArray(chunks), nil
 }
 
 // collectStream 先消费全部事件，再读取最终结果。
@@ -242,7 +228,7 @@ func TestRunStream(t *testing.T) {
 	}
 }
 
-func TestRunStreamFallback(t *testing.T) {
+func TestRunStreamSingleChunk(t *testing.T) {
 	mock := &scriptedModel{
 		steps: []modelStep{
 			{
@@ -294,12 +280,13 @@ func TestRunStreamFallback(t *testing.T) {
 	assertEventTypes(t, received, []EventType{
 		EventRunStarted,
 		EventModelStarted,
+		EventTextDelta,
 		EventModelFinished,
 		EventRunFinished,
 	})
 
 	if outcome.Result.Answer != "Hello" {
-		t.Fatal("incorrect fallback answer")
+		t.Fatal("incorrect single-chunk answer")
 	}
 }
 

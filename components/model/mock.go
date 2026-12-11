@@ -3,8 +3,10 @@ package model
 import (
 	"context"
 	"errors"
-	"hino/schema"
+	"slices"
 	"sync"
+
+	"hino/schema"
 )
 
 var (
@@ -13,108 +15,141 @@ var (
 	)
 
 	ErrInvalidMockStep = errors.New(
-		"invalid mock step: expected exactly one of response or error",
+		"invalid mock step: expected exactly one of chunks or error",
 	)
 )
 
 type MockStep struct {
-	Response *schema.GenerateResponse
-	Err      error
+	Chunks []*schema.Message
+	Err    error
 }
-
-type MockModel struct {
-	mu sync.Mutex
-
+type MockRequest struct {
+	Input          []*schema.Message
+	Options        *Options
+	ResponseFormat *schema.ResponseFormat
+}
+type mockChatState struct {
+	mu       sync.Mutex
 	index    int
-	requests []schema.GenerateRequest
 	steps    []MockStep
+	requests []MockRequest
+}
+type MockModel struct {
+	state     *mockChatState
+	modelName string
+	tools     []*schema.ToolInfo
 }
 
-// 编译期接口检查。
-var _ ChatModel = (*MockModel)(nil)
+var _ ToolCallingChatModel = (*MockModel)(nil)
 
 func NewMockModel(steps ...MockStep) *MockModel {
 	copied := make([]MockStep, len(steps))
-
-	for i, step := range steps {
-		copied[i] = step
-
-		if step.Response != nil {
-			response := step.Response.Clone()
-			copied[i].Response = &response
-		}
+	for i, s := range steps {
+		copied[i] = MockStep{cloneMockMessages(s.Chunks), s.Err}
 	}
-
-	return &MockModel{
-		steps: copied,
-	}
+	return &MockModel{state: &mockChatState{steps: copied}, modelName: "mock"}
 }
-
-func (m *MockModel) Generate(
-	ctx context.Context,
-	request schema.GenerateRequest,
-) (*schema.GenerateResponse, error) {
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	// 已取消的请求不计入调用次数。
+func (m *MockModel) WithTools(tools []*schema.ToolInfo) (ToolCallingChatModel, error) {
+	return &MockModel{state: m.state, modelName: m.modelName, tools: cloneMockTools(tools)}, nil
+}
+func (m *MockModel) Generate(ctx context.Context, input []*schema.Message, opts ...Option) (*schema.Message, error) {
+	sr, err := m.Stream(ctx, input, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return schema.ConcatMessageStream(sr)
+}
+func (m *MockModel) Stream(ctx context.Context, input []*schema.Message, opts ...Option) (*schema.StreamReader[*schema.Message], error) {
+	chunks, err := m.next(ctx, input, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return schema.StreamReaderFromArray(chunks), nil
+}
+func (m *MockModel) next(ctx context.Context, input []*schema.Message, opts ...Option) ([]*schema.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
-	// 记录请求快照。
-	m.requests = append(
-		m.requests,
-		request.Clone(),
-	)
-
-	// 检查预设响应是否耗尽。
-	if m.index >= len(m.steps) {
+	request := MockRequest{Input: cloneMockMessages(input), Options: m.resolveOptions(opts...), ResponseFormat: ResolveResponseFormat(opts...)}
+	s := m.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.requests = append(s.requests, request)
+	if s.index >= len(s.steps) {
 		return nil, ErrMockExhausted
 	}
-
-	// 获取并消费当前 Step。
-	step := m.steps[m.index]
-	m.index++
-
-	// 检查 MockStep 合法性。
-	switch {
-	case (step.Response == nil) == (step.Err == nil):
+	step := s.steps[s.index]
+	s.index++
+	if (step.Chunks == nil) == (step.Err == nil) {
 		return nil, ErrInvalidMockStep
-
-	case step.Err != nil:
-		return nil, step.Err
-
-	default:
-		response := step.Response.Clone()
-		return &response, nil
 	}
+	if step.Err != nil {
+		return nil, step.Err
+	}
+	return cloneMockMessages(step.Chunks), nil
 }
-
+func (m *MockModel) resolveOptions(opts ...Option) *Options {
+	name := m.modelName
+	return cloneMockOptions(GetCommonOptions(&Options{Model: &name, Tools: cloneMockTools(m.tools)}, opts...))
+}
 func (m *MockModel) CallCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return len(m.requests)
+	s := m.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.requests)
 }
-
-func (m *MockModel) Requests() []schema.GenerateRequest {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.requests == nil {
+func (m *MockModel) Requests() []MockRequest {
+	s := m.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(s.requests)
+	for i, r := range out {
+		out[i] = MockRequest{Input: cloneMockMessages(r.Input), Options: cloneMockOptions(r.Options), ResponseFormat: cloneResponseFormat(r.ResponseFormat)}
+	}
+	return out
+}
+func cloneMockMessages(in []*schema.Message) []*schema.Message {
+	out := slices.Clone(in)
+	for i, v := range out {
+		if v != nil {
+			c := v.Clone()
+			out[i] = &c
+		}
+	}
+	return out
+}
+func cloneMockTools(in []*schema.ToolInfo) []*schema.ToolInfo {
+	out := slices.Clone(in)
+	for i, v := range out {
+		if v != nil {
+			c := v.Clone()
+			out[i] = &c
+		}
+	}
+	return out
+}
+func cloneMockPointer[T any](v *T) *T {
+	if v == nil {
 		return nil
 	}
-
-	result := make(
-		[]schema.GenerateRequest,
-		len(m.requests),
-	)
-
-	for i, request := range m.requests {
-		result[i] = request.Clone()
+	c := *v
+	return &c
+}
+func cloneMockOptions(v *Options) *Options {
+	if v == nil {
+		return nil
 	}
-
-	return result
+	c := *v
+	c.Model = cloneMockPointer(v.Model)
+	c.Temperature = cloneMockPointer(v.Temperature)
+	c.TopP = cloneMockPointer(v.TopP)
+	c.MaxTokens = cloneMockPointer(v.MaxTokens)
+	c.ToolChoice = cloneMockPointer(v.ToolChoice)
+	c.Stop = slices.Clone(v.Stop)
+	c.AllowedToolNames = slices.Clone(v.AllowedToolNames)
+	c.Tools = cloneMockTools(v.Tools)
+	return &c
 }

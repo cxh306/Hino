@@ -168,7 +168,7 @@ func TestAgentReplanning(t *testing.T) {
 
 	// Replanner 必须获得验证反馈。
 	replanRequest := mock.requests[5]
-	replanPrompt := replanRequest.History[1].Content
+	replanPrompt := replanRequest.Input[1].Content
 
 	if !strings.Contains(replanPrompt, feedback) {
 		t.Fatal("verification feedback was lost")
@@ -187,7 +187,7 @@ func TestAgentReplanning(t *testing.T) {
 	var input verificationInput
 
 	if err := json.Unmarshal(
-		[]byte(verifyRequest.History[1].Content),
+		[]byte(verifyRequest.Input[1].Content),
 		&input,
 	); err != nil {
 		t.Fatal(err)

@@ -43,7 +43,7 @@ func TestVerifierEvidence(t *testing.T) {
 	)
 
 	if err := state.RecordStep(StepRecord{
-		Message:      unexecuted.Message,
+		Message:      *unexecuted,
 		FinishReason: schema.FinishToolCalls,
 	}); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestVerifierEvidence(t *testing.T) {
 	)
 
 	if err := state.RecordStep(StepRecord{
-		Message:      executed.Message,
+		Message:      *executed,
 		FinishReason: schema.FinishToolCalls,
 		ToolResults: []schema.ToolResult{
 			{
@@ -85,7 +85,7 @@ func TestVerifierEvidence(t *testing.T) {
 
 	request := mock.requests[0]
 
-	if len(request.ToolInfo) != 0 {
+	if len(request.Options.Tools) != 0 {
 		t.Fatal("verifier must not execute tools")
 	}
 
@@ -97,7 +97,7 @@ func TestVerifierEvidence(t *testing.T) {
 	var input verificationInput
 
 	if err := json.Unmarshal(
-		[]byte(request.History[1].Content),
+		[]byte(request.Input[1].Content),
 		&input,
 	); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestVerifierEvidence(t *testing.T) {
 	evidence := input.Evidence[0]
 
 	if evidence.Call.ID != "call_002" ||
-		evidence.Call.Arguments != `{"port":99999}` ||
+		evidence.Call.Function.Arguments != `{"port":99999}` ||
 		!evidence.Result.IsError ||
 		evidence.Result.Content != "invalid port" {
 		t.Fatalf("incorrect evidence: %+v", evidence)

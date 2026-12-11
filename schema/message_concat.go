@@ -143,7 +143,6 @@ func concatToolCalls(
 		}
 
 		var args strings.Builder
-		var legacyArgs strings.Builder
 		var extras []map[string]any
 
 		for _, pos := range positions {
@@ -173,19 +172,6 @@ func concatToolCalls(
 				chunk.Function.Arguments,
 			)
 
-			// Hino legacy compatibility.
-			if err := mergeIdentity(
-				&call.Name,
-				chunk.Name,
-				"legacy tool name",
-			); err != nil {
-				return nil, err
-			}
-
-			legacyArgs.WriteString(
-				chunk.Arguments,
-			)
-
 			if len(chunk.Extra) > 0 {
 				extras = append(
 					extras, chunk.Extra,
@@ -194,7 +180,6 @@ func concatToolCalls(
 		}
 
 		call.Function.Arguments = args.String()
-		call.Arguments = legacyArgs.String()
 
 		extra, err := concatExtra(extras)
 

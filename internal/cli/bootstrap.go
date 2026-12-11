@@ -98,7 +98,7 @@ func BuildAgent(config Config) (*runtime.Agent, error) {
 	)
 }
 
-func buildModel(config Config) (model.ChatModel, error) {
+func buildModel(config Config) (model.BaseChatModel, error) {
 	switch config.Provider {
 	case ProviderOpenAI:
 		return openai.NewOpenAIModel(

@@ -69,12 +69,12 @@ func TestCreatePlan(t *testing.T) {
 	request := mock.requests[0]
 
 	// Planner 知道有哪些工具，但不能执行工具。
-	if len(request.ToolInfo) != 0 {
+	if len(request.Options.Tools) != 0 {
 		t.Fatal("planner must not execute tools")
 	}
 
 	if !strings.Contains(
-		request.History[0].Content,
+		request.Input[0].Content,
 		"query_port",
 	) {
 		t.Fatal("missing tool description")
@@ -108,7 +108,7 @@ func TestCreatePlan(t *testing.T) {
 
 	// Planner 的 JSON 输出不能污染 ReAct History。
 	for _, message := range result.History {
-		if message.Role == schema.RoleAssistant {
+		if message.Role == schema.Assistant {
 			t.Fatal("planner output entered history")
 		}
 	}

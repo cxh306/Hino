@@ -255,11 +255,7 @@ func TestRunStateAppendMessages(t *testing.T) {
 
 	assistant := schema.AssistantMessage("")
 	assistant.ToolCalls = []schema.ToolCall{
-		{
-			ID:        "call_001",
-			Name:      "query_port",
-			Arguments: `{"port":8090}`,
-		},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 	}
 
 	toolResult := schema.ToolResult{
@@ -303,11 +299,7 @@ func TestRunStateRecordStep(t *testing.T) {
 
 	message := schema.AssistantMessage("")
 	message.ToolCalls = []schema.ToolCall{
-		{
-			ID:        "call_001",
-			Name:      "query_port",
-			Arguments: `{"port":8090}`,
-		},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 	}
 
 	step := StepRecord{
@@ -439,14 +431,14 @@ func TestRunStateInputIsolation(t *testing.T) {
 
 	message := schema.AssistantMessage("")
 	message.ToolCalls = []schema.ToolCall{
-		{ID: "call_001", Name: "query_port"},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port"}},
 	}
 
 	if err := state.AppendMessages(message); err != nil {
 		t.Fatal(err)
 	}
 
-	message.ToolCalls[0].Name = "modified"
+	message.ToolCalls[0].Function.Name = "modified"
 
 	result := state.Snapshot()
 
@@ -454,7 +446,7 @@ func TestRunStateInputIsolation(t *testing.T) {
 		t.Fatal("initial history was modified")
 	}
 
-	if result.History[1].ToolCalls[0].Name != "query_port" {
+	if result.History[1].ToolCalls[0].Function.Name != "query_port" {
 		t.Fatal("appended message was modified")
 	}
 }
@@ -465,7 +457,7 @@ func TestRunStateSnapshot(t *testing.T) {
 
 	message := schema.AssistantMessage("")
 	message.ToolCalls = []schema.ToolCall{
-		{ID: "call_001", Name: "query_port"},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port"}},
 	}
 
 	step := StepRecord{
@@ -484,12 +476,12 @@ func TestRunStateSnapshot(t *testing.T) {
 	}
 
 	// 修改传入的 Step。
-	step.Message.ToolCalls[0].Name = "modified"
+	step.Message.ToolCalls[0].Function.Name = "modified"
 	step.ToolResults[0].Content = "modified"
 
 	first := state.Snapshot()
 
-	if first.Steps[0].Message.ToolCalls[0].Name != "query_port" {
+	if first.Steps[0].Message.ToolCalls[0].Function.Name != "query_port" {
 		t.Fatal("input step was not cloned")
 	}
 
@@ -499,7 +491,7 @@ func TestRunStateSnapshot(t *testing.T) {
 
 	// 修改返回的 Snapshot。
 	first.History[0].Content = "modified"
-	first.Steps[0].Message.ToolCalls[0].Name = "modified"
+	first.Steps[0].Message.ToolCalls[0].Function.Name = "modified"
 	first.Steps[0].ToolResults[0].Content = "modified"
 
 	second := state.Snapshot()
@@ -508,7 +500,7 @@ func TestRunStateSnapshot(t *testing.T) {
 		t.Fatal("snapshot modified history")
 	}
 
-	if second.Steps[0].Message.ToolCalls[0].Name != "query_port" {
+	if second.Steps[0].Message.ToolCalls[0].Function.Name != "query_port" {
 		t.Fatal("snapshot modified tool call")
 	}
 

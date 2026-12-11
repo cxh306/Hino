@@ -11,6 +11,7 @@ import (
 	"hino/components/structured"
 	"hino/components/tool"
 	"hino/harness/contextmgr"
+	"hino/harness/token"
 	"hino/schema"
 )
 
@@ -22,7 +23,7 @@ type AgentConfig struct {
 }
 
 type Agent struct {
-	model      model.ChatModel
+	model      model.BaseChatModel
 	registry   *tool.Registry
 	executor   *tool.Executor
 	contextMgr *contextmgr.Manager
@@ -32,7 +33,7 @@ type Agent struct {
 }
 
 func NewAgent(
-	chatModel model.ChatModel,
+	chatModel model.BaseChatModel,
 	registry *tool.Registry,
 	executorConfig tool.ExecutorConfig,
 	contextMgr *contextmgr.Manager,
@@ -155,12 +156,11 @@ func (a *Agent) startRun(
 func (a *Agent) newRequest(
 	history []schema.Message,
 	toolInfos []schema.ToolInfo,
-) schema.GenerateRequest {
-	return schema.GenerateRequest{
+) token.BudgetInput {
+	return token.BudgetInput{
 		History:         history,
 		ToolInfo:        toolInfos,
 		MaxOutputTokens: a.config.MaxOutputTokens,
-		Temperature:     a.config.Temperature,
 	}
 }
 
@@ -206,7 +206,7 @@ func (a *Agent) runUntilStop(
 func (a *Agent) executeTurn(
 	ctx context.Context,
 	state *RunState,
-	request schema.GenerateRequest,
+	request token.BudgetInput,
 	allowTools bool,
 	phase ModelPhase,
 ) (
@@ -257,11 +257,12 @@ func (a *Agent) executeTurn(
 		return schema.Message{}, false, ErrInvalidModelResponse
 	}
 
+	finish, usage := modelMetadata(response)
 	// 5. 创建 StepRecord。
 	step := StepRecord{
-		Message:      response.Message,
-		FinishReason: response.FinishReason,
-		Usage:        response.Usage,
+		Message:      *response,
+		FinishReason: finish,
+		Usage:        usage,
 		StartedAt:    startedAt,
 	}
 
@@ -280,8 +281,8 @@ func (a *Agent) executeTurn(
 		Type:         EventModelFinished,
 		Phase:        phase,
 		ModelCall:    modelCall,
-		FinishReason: response.FinishReason,
-		Usage:        response.Usage,
+		FinishReason: finish,
+		Usage:        usage,
 	}); err != nil {
 		return schema.Message{}, false, err
 	}
@@ -296,8 +297,8 @@ func (a *Agent) executeTurn(
 	}
 
 	// 8. 模型结束当前任务。
-	if response.FinishReason == schema.FinishStop {
-		return response.Message, true, nil
+	if finish == schema.FinishStop {
+		return *response, true, nil
 	}
 
 	if !allowTools {
@@ -305,7 +306,7 @@ func (a *Agent) executeTurn(
 	}
 
 	// 9. 消费工具调用预算。
-	calls := response.Message.ToolCalls
+	calls := response.ToolCalls
 
 	if err := state.Budget().ConsumeToolCalls(len(calls)); err != nil {
 		return schema.Message{}, false, err
@@ -314,7 +315,7 @@ func (a *Agent) executeTurn(
 	toolNames := make([]string, 0, len(calls))
 
 	for _, call := range calls {
-		toolNames = append(toolNames, call.Name)
+		toolNames = append(toolNames, call.Function.Name)
 	}
 
 	// 10. 发送 ToolBatchStarted。
@@ -342,7 +343,7 @@ func (a *Agent) executeTurn(
 		len(results)+1,
 	)
 
-	messages = append(messages, response.Message)
+	messages = append(messages, *response)
 
 	errorCount := 0
 

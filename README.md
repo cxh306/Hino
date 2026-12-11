@@ -50,7 +50,7 @@ AetherAgent 是一个基于 Go 自主实现的 Agent Framework
 
 ### Streaming & Event System
 
-- StreamingChatModel
+- BaseChatModel（Generate / Stream + StreamReader）
 - Agent Event Stream
 - 模型执行阶段标识
 - 工具执行事件

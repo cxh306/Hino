@@ -41,9 +41,10 @@ type OpenAIModel struct {
 	model           string
 	client          *http.Client
 	tokenLimitField TokenLimitField
+	tools           []*schema.ToolInfo
 }
 
-var _ model.ChatModel = (*OpenAIModel)(nil)
+var _ model.ToolCallingChatModel = (*OpenAIModel)(nil)
 
 func NewOpenAIModel(cfg Config) (*OpenAIModel, error) {
 	switch cfg.TokenLimitField {
@@ -94,29 +95,6 @@ type APIError struct {
 
 func (e *APIError) Error() string { return fmt.Sprintf("openai API error: HTTP %d", e.StatusCode) }
 
-func (m *OpenAIModel) Generate(
-	ctx context.Context,
-	request schema.GenerateRequest,
-) (*schema.GenerateResponse, error) {
-	resp, err := m.openResponse(ctx, request, false)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	data, err := readResponseBody(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var result chatResponse
-
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-	return fromChatResponse(result)
-}
-
 func (m *OpenAIModel) apiError(status int, detail *chatError) *APIError {
 	out := &APIError{StatusCode: status}
 	if detail != nil {
@@ -134,24 +112,7 @@ func (m *OpenAIModel) apiError(status int, detail *chatError) *APIError {
 	return out
 }
 
-func (m *OpenAIModel) openResponse(
-	ctx context.Context,
-	request schema.GenerateRequest,
-	stream bool,
-) (*http.Response, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	payload, err := toChatRequest(
-		m.model,
-		request,
-		m.tokenLimitField,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("convert request: %w", err)
-	}
-
+func (m *OpenAIModel) openPayload(ctx context.Context, payload chatRequest, stream bool) (*http.Response, error) {
 	payload.Stream = stream
 
 	if stream {
@@ -225,4 +186,50 @@ func readResponseBody(reader io.Reader) ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+func (m *OpenAIModel) WithTools(tools []*schema.ToolInfo) (model.ToolCallingChatModel, error) {
+	if _, err := toChatTools(tools); err != nil {
+		return nil, err
+	}
+	derived := *m
+	derived.tools = make([]*schema.ToolInfo, len(tools))
+	for i, t := range tools {
+		c := t.Clone()
+		derived.tools[i] = &c
+	}
+	return &derived, nil
+}
+
+func (m *OpenAIModel) request(input []*schema.Message, opts ...model.Option) (chatRequest, error) {
+	name := m.model
+	o := model.GetCommonOptions(&model.Options{Model: &name, Tools: m.tools}, opts...)
+	return toChatRequest(input, o, m.tokenLimitField, model.ResolveResponseFormat(opts...))
+}
+
+func (m *OpenAIModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := m.request(input, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("convert request: %w", err)
+	}
+	resp, err := m.openPayload(ctx, p, false)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := readResponseBody(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	var wire chatResponse
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	if wire.Error != nil {
+		return nil, m.apiError(resp.StatusCode, wire.Error)
+	}
+	return fromChatResponse(wire)
 }

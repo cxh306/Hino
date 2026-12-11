@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	modelSchema "github.com/eino-contrib/jsonschema"
 	validator "github.com/santhosh-tekuri/jsonschema/v6"
 
 	"hino/components/structured"
@@ -102,11 +103,15 @@ func NewGenericTool[I, O any](
 		)
 	}
 
+	var definition modelSchema.Schema
+	if err := json.Unmarshal(raw, &definition); err != nil {
+		return nil, fmt.Errorf("decode tool schema: %w", err)
+	}
 	return &GenericTool[I, O]{
 		info: schema.ToolInfo{
 			Name:         config.Name,
-			Description:  config.Description,
-			Parameters:   raw,
+			Desc:         config.Description,
+			ParamsOneOf:  schema.NewParamsOneOfByJSONSchema(&definition),
 			ParallelSafe: config.ParallelSafe,
 		},
 		compiled: compiled,

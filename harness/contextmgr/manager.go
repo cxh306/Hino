@@ -49,14 +49,14 @@ func NewManager(
 }
 
 func (m *Manager) Prepare(
-	request schema.GenerateRequest,
-) (schema.GenerateRequest, Report, error) {
+	request token.BudgetInput,
+) (token.BudgetInput, Report, error) {
 	prepared := request.Clone()
 
 	// 1. 计算实际生效的预算。
 	effective, err := m.budget.Resolve(prepared.MaxOutputTokens)
 	if err != nil {
-		return schema.GenerateRequest{}, Report{}, err
+		return token.BudgetInput{}, Report{}, err
 	}
 
 	prepared.MaxOutputTokens = effective.ReservedOutput
@@ -65,7 +65,7 @@ func (m *Manager) Prepare(
 
 	system, turns, err := splitHistory(prepared.History)
 	if err != nil {
-		return schema.GenerateRequest{}, Report{}, err
+		return token.BudgetInput{}, Report{}, err
 	}
 
 	// 3. 统计原始输入 Token
@@ -99,7 +99,7 @@ func (m *Manager) Prepare(
 	}
 
 	// 6. 必须保留的内容仍然超出预算
-	return schema.GenerateRequest{}, report, fmt.Errorf(
+	return token.BudgetInput{}, report, fmt.Errorf(
 		"%w: required=%d, limit=%d",
 		ErrContextOverflow, report.FinalTokens, report.InputLimit,
 	)
@@ -113,7 +113,7 @@ func splitHistory(
 
 	for i, message := range history {
 		switch message.Role {
-		case schema.RoleSystem:
+		case schema.System:
 			if len(turns) > 0 {
 				return nil, nil, fmt.Errorf(
 					"%w: system message at index %d",
@@ -122,11 +122,11 @@ func splitHistory(
 				)
 			}
 			system = append(system, message)
-		case schema.RoleUser:
+		case schema.User:
 			// 每条User Message 开启一个新的 Turn。
 			turns = append(turns, turn{messages: []schema.Message{message}})
 
-		case schema.RoleAssistant, schema.RoleTool:
+		case schema.Assistant, schema.Tool:
 			if len(turns) == 0 {
 				return nil, nil, fmt.Errorf(
 					"%w: message at index %d has no user turn",

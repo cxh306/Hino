@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	modelpkg "hino/components/model"
 	"hino/schema"
 )
 
@@ -108,14 +110,7 @@ func TestOpenAIModelStream(t *testing.T) {
 
 	var received strings.Builder
 
-	response, err := model.Stream(
-		context.Background(),
-		schema.GenerateRequest{
-			History: []schema.Message{
-				schema.UserMessage("Say hello"),
-			},
-			MaxOutputTokens: 128,
-		},
+	response, err := collectTestStream(context.Background(), model, []*schema.Message{{Role: schema.User, Content: "Say hello"}},
 		func(delta string) error {
 			if received.Len() == 0 {
 				close(firstDeltaReceived)
@@ -123,7 +118,7 @@ func TestOpenAIModelStream(t *testing.T) {
 
 			received.WriteString(delta)
 			return nil
-		},
+		}, modelpkg.WithMaxTokens(128),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -136,15 +131,15 @@ func TestOpenAIModelStream(t *testing.T) {
 		)
 	}
 
-	if response.Message.Content != received.String() {
+	if response.Content != received.String() {
 		t.Fatal("aggregated content differs from deltas")
 	}
 
-	if response.FinishReason != schema.FinishStop {
+	if response.ResponseMeta.FinishReason != schema.FinishStop {
 		t.Fatal("unexpected finish reason")
 	}
 
-	if response.Usage.TotalTokens() != 15 {
+	if response.ResponseMeta.Usage.TotalTokens() != 15 {
 		t.Fatal("usage was lost")
 	}
 }
@@ -176,7 +171,7 @@ func TestDecodeStreamErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			response, err := decodeStream(
+			response, err := decodeTestStream(
 				strings.NewReader(tt.input),
 				nil,
 			)
@@ -208,7 +203,7 @@ func TestDecodeStreamCallbackError(t *testing.T) {
 
 	callbackCalls := 0
 
-	response, err := decodeStream(
+	response, err := decodeTestStream(
 		strings.NewReader(input),
 		func(delta string) error {
 			callbackCalls++
@@ -237,7 +232,7 @@ func TestDecodeStreamTooLarge(t *testing.T) {
 		maxStreamBytes/len(": heartbeat\n")+2,
 	)
 
-	_, err := decodeStream(
+	_, err := decodeTestStream(
 		strings.NewReader(input),
 		nil,
 	)
@@ -272,13 +267,7 @@ func TestOpenAIModelStreamCanceled(t *testing.T) {
 	)
 	defer cancel()
 
-	response, err := model.Stream(
-		ctx,
-		schema.GenerateRequest{
-			History: []schema.Message{
-				schema.UserMessage("Say hello"),
-			},
-		},
+	response, err := collectTestStream(ctx, model, []*schema.Message{{Role: schema.User, Content: "Say hello"}},
 		func(delta string) error {
 			cancel()
 			return nil
@@ -349,7 +338,7 @@ func TestDecodeStreamToolCall(t *testing.T) {
 
 	callbackCalls := 0
 
-	response, err := decodeStream(
+	response, err := decodeTestStream(
 		strings.NewReader(input.String()),
 		func(delta string) error {
 			callbackCalls++
@@ -360,28 +349,73 @@ func TestDecodeStreamToolCall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if response.FinishReason != schema.FinishToolCalls {
+	if response.ResponseMeta.FinishReason != schema.FinishToolCalls {
 		t.Fatal("unexpected finish reason")
 	}
 
-	if len(response.Message.ToolCalls) != 1 {
+	if len(response.ToolCalls) != 1 {
 		t.Fatal("expected one tool call")
 	}
 
-	want := schema.ToolCall{
-		ID:        "call_001",
-		Name:      "query_port",
-		Arguments: `{"port":8090}`,
-	}
+	want := schema.ToolCall{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}}
 
-	if !reflect.DeepEqual(response.Message.ToolCalls[0], want) {
+	idx := 0
+	want.Index = &idx
+	want.Type = "function"
+	if !reflect.DeepEqual(response.ToolCalls[0], want) {
 		t.Fatalf(
 			"unexpected tool call: %+v",
-			response.Message.ToolCalls[0],
+			response.ToolCalls[0],
 		)
 	}
 
 	if callbackCalls != 0 {
 		t.Fatal("tool arguments must not enter text callback")
 	}
+}
+
+func collectTestStream(ctx context.Context, m *OpenAIModel, input []*schema.Message, callback func(string) error, opts ...modelpkg.Option) (*schema.Message, error) {
+	sr, err := m.Stream(ctx, input, opts...)
+	if err != nil {
+		return nil, err
+	}
+	defer sr.Close()
+	var chunks []*schema.Message
+	for {
+		msg, err := sr.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if callback != nil && msg.Content != "" {
+			if err := callback(msg.Content); err != nil {
+				return nil, err
+			}
+		}
+		chunks = append(chunks, msg)
+	}
+	return schema.ConcatMessages(chunks)
+}
+func decodeTestStream(r io.Reader, callback func(string) error) (*schema.Message, error) {
+	var chunks []*schema.Message
+	var callbackErr error
+	err := decodeChatStream(r, func(msg *schema.Message) bool {
+		if callback != nil && msg.Content != "" {
+			callbackErr = callback(msg.Content)
+			if callbackErr != nil {
+				return true
+			}
+		}
+		chunks = append(chunks, msg)
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	if callbackErr != nil {
+		return nil, callbackErr
+	}
+	return schema.ConcatMessages(chunks)
 }

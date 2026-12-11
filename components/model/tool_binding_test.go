@@ -15,8 +15,8 @@ type bindingModel struct {
 }
 
 var (
-	_ LegacyToolBindingChatModel = (*bindingModel)(nil)
-	_ ToolCallingChatModel       = (*bindingModel)(nil)
+	_ ChatModel            = (*bindingModel)(nil)
+	_ ToolCallingChatModel = (*bindingModel)(nil)
 )
 
 func (m *bindingModel) BindTools(

@@ -9,16 +9,6 @@ const (
 	Tool      RoleType = "tool"
 )
 
-// TODO(L3): remove legacy aliases.
-type Role = RoleType
-
-const (
-	RoleSystem    = System
-	RoleUser      = User
-	RoleAssistant = Assistant
-	RoleTool      = Tool
-)
-
 type Message struct {
 	Role             RoleType       `json:"role"`
 	Content          string         `json:"content"`
@@ -30,7 +20,7 @@ type Message struct {
 	ReasoningContent string         `json:"reasoning_content,omitempty"`
 	Extra            map[string]any `json:"extra,omitempty"`
 
-	// Hino legacy field.
+	// Hino tool execution status.
 	IsError bool `json:"is_error,omitempty"`
 }
 
@@ -45,22 +35,18 @@ type ToolCall struct {
 	Type     string         `json:"type"`
 	Function FunctionCall   `json:"function"`
 	Extra    map[string]any `json:"extra,omitempty"`
-
-	// TODO(L3): remove legacy fields.
-	Name      string `json:"Name,omitempty"`
-	Arguments string `json:"Arguments,omitempty"`
 }
 
 func SystemMessage(content string) Message {
 	return Message{
-		Role:    RoleSystem,
+		Role:    System,
 		Content: content,
 	}
 }
 
 func UserMessage(content string) Message {
 	return Message{
-		Role:    RoleUser,
+		Role:    User,
 		Content: content,
 	}
 }

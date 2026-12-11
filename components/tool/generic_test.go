@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"hino/components/structured"
+	"hino/schema"
 )
 
 type addInput struct {
@@ -61,15 +62,15 @@ func TestGenericToolInfo(t *testing.T) {
 		t.Fatalf("unexpected name: %s", info.Name)
 	}
 
-	if info.Description != "Calculate the sum of two integers" {
-		t.Fatalf("unexpected description: %s", info.Description)
+	if info.Desc != "Calculate the sum of two integers" {
+		t.Fatalf("unexpected description: %s", info.Desc)
 	}
 
 	if !info.ParallelSafe {
 		t.Fatal("expected parallel safe")
 	}
 
-	if !json.Valid(info.Parameters) {
+	if !json.Valid(toolSchemaJSON(t, info)) {
 		t.Fatal("invalid parameters schema")
 	}
 
@@ -78,7 +79,7 @@ func TestGenericToolInfo(t *testing.T) {
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
 
-	if err := json.Unmarshal(info.Parameters, &doc); err != nil {
+	if err := json.Unmarshal(toolSchemaJSON(t, info), &doc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -342,12 +343,12 @@ func TestGenericToolInfoIsolation(t *testing.T) {
 
 	info1 := tool.Info()
 
-	expected := bytes.Clone(info1.Parameters)
+	expected := toolSchemaJSON(t, info1)
 
 	info1.Name = "modified"
-	info1.Description = "modified"
+	info1.Desc = "modified"
 	info1.ParallelSafe = false
-	info1.Parameters[0] = 'x'
+	info1.ParamsOneOf = schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{"changed": {Type: schema.String}})
 
 	info2 := tool.Info()
 
@@ -355,7 +356,7 @@ func TestGenericToolInfoIsolation(t *testing.T) {
 		t.Fatal("tool name was modified")
 	}
 
-	if info2.Description != "Calculate the sum of two integers" {
+	if info2.Desc != "Calculate the sum of two integers" {
 		t.Fatal("tool description was modified")
 	}
 
@@ -363,11 +364,11 @@ func TestGenericToolInfoIsolation(t *testing.T) {
 		t.Fatal("parallel safe was modified")
 	}
 
-	if !bytes.Equal(info2.Parameters, expected) {
+	if !bytes.Equal(toolSchemaJSON(t, info2), expected) {
 		t.Fatal("parameters schema was modified")
 	}
 
-	if !json.Valid(info2.Parameters) {
+	if !json.Valid(toolSchemaJSON(t, info2)) {
 		t.Fatal("parameters schema is invalid")
 	}
 }
@@ -463,4 +464,17 @@ func TestNewGenericToolNonObjectInput(t *testing.T) {
 	if !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func toolSchemaJSON(t *testing.T, info schema.ToolInfo) []byte {
+	t.Helper()
+	sc, err := info.ToJSONSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

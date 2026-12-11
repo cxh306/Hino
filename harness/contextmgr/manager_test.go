@@ -5,13 +5,14 @@ import (
 	"reflect"
 	"testing"
 
+	"hino/harness/token"
 	"hino/schema"
 )
 
 type MockCounter struct{}
 
 func (m MockCounter) CountInput(
-	request schema.GenerateRequest,
+	request token.BudgetInput,
 ) int {
 	return len(request.History)*10 +
 		len(request.ToolInfo)*5
@@ -38,7 +39,7 @@ func newTestManager(t *testing.T, limit int) *Manager {
 func TestPrepareWithinBudget(t *testing.T) {
 	manager := newTestManager(t, 100)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("hello"),
@@ -65,7 +66,7 @@ func TestPrepareWithinBudget(t *testing.T) {
 func TestPrepareTrimHistory(t *testing.T) {
 	manager := newTestManager(t, 30)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.SystemMessage("system"),
 
@@ -104,7 +105,7 @@ func TestPrepareTrimHistory(t *testing.T) {
 func TestPrepareKeepLatestTurn(t *testing.T) {
 	manager := newTestManager(t, 40)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.SystemMessage("system"),
 
@@ -113,13 +114,9 @@ func TestPrepareKeepLatestTurn(t *testing.T) {
 
 			schema.UserMessage("check port"),
 			{
-				Role: schema.RoleAssistant,
+				Role: schema.Assistant,
 				ToolCalls: []schema.ToolCall{
-					{
-						ID:        "call_001",
-						Name:      "query_port",
-						Arguments: `{"port":8090}`,
-					},
+					{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 				},
 			},
 			schema.ToolMessage(schema.ToolResult{
@@ -154,7 +151,7 @@ func TestPrepareKeepLatestTurn(t *testing.T) {
 func TestPrepareKeepTools(t *testing.T) {
 	manager := newTestManager(t, 25)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("old"),
@@ -163,8 +160,8 @@ func TestPrepareKeepTools(t *testing.T) {
 		},
 		ToolInfo: []schema.ToolInfo{
 			{
-				Name:       "query_port",
-				Parameters: []byte(`{"type":"object"}`),
+				Name:        "query_port",
+				ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}),
 			},
 		},
 	}
@@ -186,7 +183,7 @@ func TestPrepareKeepTools(t *testing.T) {
 func TestPrepareOutputBudget(t *testing.T) {
 	manager := newTestManager(t, 100)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.UserMessage("hello"),
 		},
@@ -220,7 +217,7 @@ func TestPrepareOutputBudget(t *testing.T) {
 func TestPrepareOverflow(t *testing.T) {
 	manager := newTestManager(t, 10)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.SystemMessage("system"),
 			schema.UserMessage("old question"),
@@ -245,14 +242,14 @@ func TestPrepareOverflow(t *testing.T) {
 func TestPrepareIsolation(t *testing.T) {
 	manager := newTestManager(t, 100)
 
-	request := schema.GenerateRequest{
+	request := token.BudgetInput{
 		History: []schema.Message{
 			schema.UserMessage("original"),
 		},
 		ToolInfo: []schema.ToolInfo{
 			{
-				Name:       "query_port",
-				Parameters: []byte(`{"type":"object"}`),
+				Name:        "query_port",
+				ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}),
 			},
 		},
 	}
@@ -266,7 +263,7 @@ func TestPrepareIsolation(t *testing.T) {
 
 	got.History[0].Content = "modified"
 	got.ToolInfo[0].Name = "modified"
-	got.ToolInfo[0].Parameters[0] = 'x'
+	got.ToolInfo[0].ParamsOneOf = schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{"changed": {Type: schema.String}})
 
 	if !reflect.DeepEqual(request, original) {
 		t.Fatal("original request was modified")
@@ -313,7 +310,7 @@ func TestPrepareInvalidHistory(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, _, err := manager.Prepare(
-				schema.GenerateRequest{
+				token.BudgetInput{
 					History: tt.history,
 				},
 			)

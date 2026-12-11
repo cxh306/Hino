@@ -38,8 +38,8 @@ func newExecutorMockTool(
 	return &executorMockTool{
 		info: schema.ToolInfo{
 			Name:         name,
-			Description:  "Mock tool",
-			Parameters:   []byte(`{"type":"object"}`),
+			Desc:         "Mock tool",
+			ParamsOneOf:  schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}),
 			ParallelSafe: parallelSafe,
 		},
 		execute: execute,
@@ -80,11 +80,7 @@ func makeCalls(name string, count int) []schema.ToolCall {
 	calls := make([]schema.ToolCall, count)
 
 	for i := range calls {
-		calls[i] = schema.ToolCall{
-			ID:        fmt.Sprintf("call_%d", i),
-			Name:      name,
-			Arguments: fmt.Sprintf(`{"index":%d}`, i),
-		}
+		calls[i] = schema.ToolCall{ID: fmt.Sprintf("call_%d", i), Function: schema.FunctionCall{Name: name, Arguments: fmt.Sprintf(`{"index":%d}`, i)}}
 	}
 
 	return calls
@@ -113,8 +109,8 @@ func TestExecutorSuccess(t *testing.T) {
 	for i, call := range calls {
 		want[i] = schema.ToolResult{
 			CallID:  call.ID,
-			Name:    call.Name,
-			Content: call.Arguments,
+			Name:    call.Function.Name,
+			Content: call.Function.Arguments,
 		}
 	}
 
@@ -132,8 +128,8 @@ func TestExecutorUnknownTool(t *testing.T) {
 	)
 
 	calls := []schema.ToolCall{
-		{ID: "1", Name: "unknown", Arguments: `{}`},
-		{ID: "2", Name: "echo", Arguments: `{}`},
+		{ID: "1", Function: schema.FunctionCall{Name: "unknown", Arguments: `{}`}},
+		{ID: "2", Function: schema.FunctionCall{Name: "echo", Arguments: `{}`}},
 	}
 
 	results, err := executor.Execute(
@@ -177,8 +173,8 @@ func TestExecutorToolError(t *testing.T) {
 	results, err := executor.Execute(
 		context.Background(),
 		[]schema.ToolCall{
-			{ID: "1", Name: "failed", Arguments: `{}`},
-			{ID: "2", Name: "echo", Arguments: `{}`},
+			{ID: "1", Function: schema.FunctionCall{Name: "failed", Arguments: `{}`}},
+			{ID: "2", Function: schema.FunctionCall{Name: "echo", Arguments: `{}`}},
 		},
 	)
 	if err != nil {
@@ -207,24 +203,24 @@ func TestExecutorInvalidBatch(t *testing.T) {
 		{
 			name: "empty_call_id",
 			calls: []schema.ToolCall{
-				{ID: "1", Name: "echo"},
-				{ID: "", Name: "echo"},
+				{ID: "1", Function: schema.FunctionCall{Name: "echo"}},
+				{ID: "", Function: schema.FunctionCall{Name: "echo"}},
 			},
 			wantErr: ErrInvalidToolCall,
 		},
 		{
 			name: "empty_tool_name",
 			calls: []schema.ToolCall{
-				{ID: "1", Name: "echo"},
-				{ID: "2", Name: ""},
+				{ID: "1", Function: schema.FunctionCall{Name: "echo"}},
+				{ID: "2", Function: schema.FunctionCall{Name: ""}},
 			},
 			wantErr: ErrInvalidToolCall,
 		},
 		{
 			name: "duplicate_call_id",
 			calls: []schema.ToolCall{
-				{ID: "1", Name: "echo"},
-				{ID: "1", Name: "echo"},
+				{ID: "1", Function: schema.FunctionCall{Name: "echo"}},
+				{ID: "1", Function: schema.FunctionCall{Name: "echo"}},
 			},
 			wantErr: ErrDuplicateCallID,
 		},
@@ -412,9 +408,9 @@ func TestExecutorSequential(t *testing.T) {
 	_, err := executor.Execute(
 		context.Background(),
 		[]schema.ToolCall{
-			{ID: "1", Name: "read", Arguments: "first"},
-			{ID: "2", Name: "write", Arguments: "second"},
-			{ID: "3", Name: "read", Arguments: "third"},
+			{ID: "1", Function: schema.FunctionCall{Name: "read", Arguments: "first"}},
+			{ID: "2", Function: schema.FunctionCall{Name: "write", Arguments: "second"}},
+			{ID: "3", Function: schema.FunctionCall{Name: "read", Arguments: "third"}},
 		},
 	)
 	if err != nil {
@@ -470,8 +466,8 @@ func TestExecutorResultOrder(t *testing.T) {
 	results, err := executor.Execute(
 		ctx,
 		[]schema.ToolCall{
-			{ID: "1", Name: "echo", Arguments: "first"},
-			{ID: "2", Name: "echo", Arguments: "second"},
+			{ID: "1", Function: schema.FunctionCall{Name: "echo", Arguments: "first"}},
+			{ID: "2", Function: schema.FunctionCall{Name: "echo", Arguments: "second"}},
 		},
 	)
 	if err != nil {
@@ -515,8 +511,8 @@ func TestExecutorPanic(t *testing.T) {
 	results, err := executor.Execute(
 		context.Background(),
 		[]schema.ToolCall{
-			{ID: "1", Name: "panic_tool"},
-			{ID: "2", Name: "echo", Arguments: `{}`},
+			{ID: "1", Function: schema.FunctionCall{Name: "panic_tool"}},
+			{ID: "2", Function: schema.FunctionCall{Name: "echo", Arguments: `{}`}},
 		},
 	)
 	if err != nil {
@@ -559,8 +555,8 @@ func TestExecutorTimeout(t *testing.T) {
 	results, err := executor.Execute(
 		context.Background(),
 		[]schema.ToolCall{
-			{ID: "1", Name: "slow"},
-			{ID: "2", Name: "echo", Arguments: `{}`},
+			{ID: "1", Function: schema.FunctionCall{Name: "slow"}},
+			{ID: "2", Function: schema.FunctionCall{Name: "echo", Arguments: `{}`}},
 		},
 	)
 	if err != nil {

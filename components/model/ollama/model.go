@@ -1,9 +1,9 @@
 package ollama
 
 import (
-	"context"
 	"time"
 
+	"hino/components/model"
 	"hino/components/model/openai"
 	"hino/schema"
 )
@@ -15,10 +15,10 @@ type Config struct {
 }
 
 type OllamaModel struct {
-	client *openai.OpenAIModel
+	model.ToolCallingChatModel
 }
 
-func NewOllamaModel(cfg Config) (*OllamaModel, error) {
+func openAIConfig(cfg Config) openai.Config {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = "http://localhost:11434/v1"
 	}
@@ -27,33 +27,32 @@ func NewOllamaModel(cfg Config) (*OllamaModel, error) {
 		cfg.Timeout = 120 * time.Second
 	}
 
-	client, err := openai.NewOpenAIModel(openai.Config{
+	return openai.Config{
 		BaseURL:         cfg.BaseURL,
 		APIKey:          "ollama",
 		Model:           cfg.Model,
 		Timeout:         cfg.Timeout,
 		TokenLimitField: openai.TokenLimitLegacy,
-	})
+	}
+}
+
+func NewOllamaModel(cfg Config) (*OllamaModel, error) {
+	client, err := openai.NewOpenAIModel(openAIConfig(cfg))
 	if err != nil {
 		return nil, err
 	}
 
 	return &OllamaModel{
-		client: client,
+		ToolCallingChatModel: client,
 	}, nil
 }
 
-func (m *OllamaModel) Generate(
-	ctx context.Context,
-	request schema.GenerateRequest,
-) (*schema.GenerateResponse, error) {
-	return m.client.Generate(ctx, request)
-}
+var _ model.ToolCallingChatModel = (*OllamaModel)(nil)
 
-func (m *OllamaModel) Stream(
-	ctx context.Context,
-	request schema.GenerateRequest,
-	onTextDelta func(string) error,
-) (*schema.GenerateResponse, error) {
-	return m.client.Stream(ctx, request, onTextDelta)
+func (m *OllamaModel) WithTools(tools []*schema.ToolInfo) (model.ToolCallingChatModel, error) {
+	derived, err := m.ToolCallingChatModel.WithTools(tools)
+	if err != nil {
+		return nil, err
+	}
+	return &OllamaModel{ToolCallingChatModel: derived}, nil
 }

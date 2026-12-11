@@ -3,42 +3,49 @@ package openai
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"hino/schema"
 )
 
-func addChunks(
-	t *testing.T,
-	aggregator *deltaAggregator,
-	chunks ...string,
-) {
-	t.Helper()
+// Test fixture stores raw events only; real decoder and schema own aggregation.
+type wireFixture struct{ chunks []string }
 
-	for _, raw := range chunks {
-		var chunk chatCompletionChunk
-
-		if err := json.Unmarshal(
-			[]byte(raw),
-			&chunk,
-		); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := aggregator.Add(chunk); err != nil {
-			t.Fatal(err)
-		}
+func (f *wireFixture) Add(chunk chatCompletionChunk) error {
+	data, err := json.Marshal(chunk)
+	if err != nil {
+		return err
 	}
+	f.chunks = append(f.chunks, string(data), `{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`)
+	_, err = f.Build()
+	return err
+}
+func (f *wireFixture) Build() (*schema.Message, error) {
+	var b strings.Builder
+	for _, raw := range f.chunks {
+		for _, line := range strings.Split(raw, "\n") {
+			fmt.Fprintf(&b, "data: %s\n", line)
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("data: [DONE]\n\n")
+	return decodeTestStream(strings.NewReader(b.String()), nil)
+}
+func addChunks(t *testing.T, f *wireFixture, chunks ...string) {
+	t.Helper()
+	f.chunks = append(f.chunks, chunks...)
 }
 
 // 测试普通文本拼接。
-func TestAggregatorText(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksText(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`,
 		`{"choices":[{"index":0,"delta":{"content":"Hello"}}]}`,
 		`{"choices":[{"index":0,"delta":{"content":" Agent"}}]}`,
@@ -46,39 +53,39 @@ func TestAggregatorText(t *testing.T) {
 		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
 	)
 
-	response, err := aggregator.Build()
+	response, err := fixture.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if response.Message.Role != schema.RoleAssistant {
+	if response.Role != schema.Assistant {
 		t.Fatal("unexpected role")
 	}
 
-	if response.Message.Content != "Hello Agent" {
+	if response.Content != "Hello Agent" {
 		t.Fatalf(
 			"unexpected content: %q",
-			response.Message.Content,
+			response.Content,
 		)
 	}
 
-	if response.FinishReason != schema.FinishStop {
+	if response.ResponseMeta.FinishReason != schema.FinishStop {
 		t.Fatal("unexpected finish reason")
 	}
 
-	if response.Usage.InputTokens != 10 ||
-		response.Usage.OutputTokens != 5 {
+	if response.ResponseMeta.Usage.InputTokens != 10 ||
+		response.ResponseMeta.Usage.OutputTokens != 5 {
 		t.Fatal("incorrect usage")
 	}
 }
 
 // 测试多个 ToolCall 交错返回。
-func TestAggregatorToolCalls(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksToolCalls(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 
 		`{
 			"choices":[{
@@ -151,70 +158,67 @@ func TestAggregatorToolCalls(t *testing.T) {
 		}`,
 	)
 
-	response, err := aggregator.Build()
+	response, err := fixture.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := []schema.ToolCall{
-		{
-			ID:        "call_001",
-			Name:      "query_port",
-			Arguments: `{"port":8090}`,
-		},
-		{
-			ID:        "call_002",
-			Name:      "read_config",
-			Arguments: `{"path":"server.yaml"}`,
-		},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
+		{ID: "call_002", Function: schema.FunctionCall{Name: "read_config", Arguments: `{"path":"server.yaml"}`}},
 	}
 
-	if !reflect.DeepEqual(response.Message.ToolCalls, want) {
+	for i := range want {
+		idx := i
+		want[i].Index = &idx
+		want[i].Type = "function"
+	}
+	if !reflect.DeepEqual(response.ToolCalls, want) {
 		t.Fatalf(
 			"got=%+v, want=%+v",
-			response.Message.ToolCalls,
+			response.ToolCalls,
 			want,
 		)
 	}
 
-	if response.FinishReason != schema.FinishToolCalls {
+	if response.ResponseMeta.FinishReason != schema.FinishToolCalls {
 		t.Fatal("unexpected finish reason")
 	}
 }
 
-// Usage 应覆盖，而不是累加。
-func TestAggregatorUsage(t *testing.T) {
-	aggregator := newDeltaAggregator()
+// Usage 按 L2 的累计值最大值规则聚合，而不是累加。
+func TestWireChunksUsage(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{"choices":[{"index":0,"delta":{"content":"Hello"}}]}`,
 		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
 		`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
 		`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`,
 	)
 
-	response, err := aggregator.Build()
+	response, err := fixture.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if response.Usage.TotalTokens() != 15 {
+	if response.ResponseMeta.Usage.TotalTokens() != 15 {
 		t.Fatalf(
 			"incorrect usage: %+v",
-			response.Usage,
+			response.ResponseMeta.Usage,
 		)
 	}
 }
 
 // 非法 Arguments 应交给 GenericTool 处理。
-func TestAggregatorInvalidArguments(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksInvalidArguments(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{
 			"choices":[{
 				"index":0,
@@ -233,36 +237,36 @@ func TestAggregatorInvalidArguments(t *testing.T) {
 		}`,
 	)
 
-	response, err := aggregator.Build()
+	response, err := fixture.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if response.Message.ToolCalls[0].Arguments != "invalid json" {
+	if response.ToolCalls[0].Function.Arguments != "invalid json" {
 		t.Fatal("arguments were modified")
 	}
 }
 
-func TestAggregatorMissingFinishReason(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksMissingFinishReason(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{"choices":[{"index":0,"delta":{"content":"Hello"}}]}`,
 	)
 
-	_, err := aggregator.Build()
+	_, err := fixture.Build()
 
 	if !errors.Is(err, ErrInvalidStream) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func TestAggregatorInvalidIndex(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksInvalidIndex(t *testing.T) {
+	fixture := &wireFixture{}
 
-	err := aggregator.Add(chatCompletionChunk{
+	err := fixture.Add(chatCompletionChunk{
 		Choices: []chatChunkChoice{
 			{Index: 1},
 		},
@@ -273,12 +277,12 @@ func TestAggregatorInvalidIndex(t *testing.T) {
 	}
 }
 
-func TestAggregatorMissingToolCallIndex(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksMissingToolCallIndex(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{
 			"choices":[{
 				"index":0,
@@ -297,19 +301,19 @@ func TestAggregatorMissingToolCallIndex(t *testing.T) {
 		}`,
 	)
 
-	_, err := aggregator.Build()
+	_, err := fixture.Build()
 
 	if !errors.Is(err, ErrInvalidStream) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func TestAggregatorConflictingMetadata(t *testing.T) {
-	aggregator := newDeltaAggregator()
+func TestWireChunksConflictingMetadata(t *testing.T) {
+	fixture := &wireFixture{}
 
 	addChunks(
 		t,
-		aggregator,
+		fixture,
 		`{
 			"choices":[{
 				"index":0,
@@ -324,7 +328,7 @@ func TestAggregatorConflictingMetadata(t *testing.T) {
 		}`,
 	)
 
-	err := aggregator.Add(chatCompletionChunk{
+	err := fixture.Add(chatCompletionChunk{
 		Choices: []chatChunkChoice{
 			{
 				Delta: chatDelta{
@@ -344,7 +348,7 @@ func TestAggregatorConflictingMetadata(t *testing.T) {
 	}
 }
 
-func TestAggregatorFinishReason(t *testing.T) {
+func TestWireChunksFinishReason(t *testing.T) {
 	tests := []struct {
 		name  string
 		chunk string
@@ -374,19 +378,19 @@ func TestAggregatorFinishReason(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			aggregator := newDeltaAggregator()
+			fixture := &wireFixture{}
 
-			addChunks(t, aggregator, tt.chunk)
+			addChunks(t, fixture, tt.chunk)
 
-			response, err := aggregator.Build()
+			response, err := fixture.Build()
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if response.FinishReason != tt.want {
+			if response.ResponseMeta.FinishReason != string(tt.want) {
 				t.Fatalf(
 					"got=%s, want=%s",
-					response.FinishReason,
+					response.ResponseMeta.FinishReason,
 					tt.want,
 				)
 			}

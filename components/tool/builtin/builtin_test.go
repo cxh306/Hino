@@ -64,21 +64,9 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 	}
 
 	calls := []schema.ToolCall{
-		{
-			ID:        "call_001",
-			Name:      "read_config",
-			Arguments: `{"path":"server.yaml"}`,
-		},
-		{
-			ID:        "call_002",
-			Name:      "read_log",
-			Arguments: `{"path":"server.log","lines":1}`,
-		},
-		{
-			ID:        "call_003",
-			Name:      "query_port",
-			Arguments: `{"port":99999}`,
-		},
+		{ID: "call_001", Function: schema.FunctionCall{Name: "read_config", Arguments: `{"path":"server.yaml"}`}},
+		{ID: "call_002", Function: schema.FunctionCall{Name: "read_log", Arguments: `{"path":"server.log","lines":1}`}},
+		{ID: "call_003", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":99999}`}},
 	}
 
 	results, err := executor.Execute(
@@ -98,7 +86,7 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 			t.Fatal("tool result order mismatch")
 		}
 
-		if result.Name != calls[i].Name {
+		if result.Name != calls[i].Function.Name {
 			t.Fatal("tool result name mismatch")
 		}
 	}

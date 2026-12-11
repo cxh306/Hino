@@ -39,7 +39,7 @@ func (a *Agent) createPlan(
 			&systemPrompt,
 			"- %s: %s\n",
 			info.Name,
-			info.Description,
+			info.Desc,
 		)
 	}
 

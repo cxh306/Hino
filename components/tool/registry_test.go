@@ -3,7 +3,6 @@ package tool
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -33,8 +32,8 @@ func newRegistryMockTool(name string) *registryMockTool {
 	return &registryMockTool{
 		info: schema.ToolInfo{
 			Name:         name,
-			Description:  "Mock tool for testing",
-			Parameters:   json.RawMessage(`{"type":"object"}`),
+			Desc:         "Mock tool for testing",
+			ParamsOneOf:  schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}),
 			ParallelSafe: true,
 		},
 	}
@@ -240,12 +239,12 @@ func TestRegistryInfosIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expected := bytes.Clone(tool.Info().Parameters)
+	expected := toolSchemaJSON(t, tool.Info())
 
 	infos := registry.Infos()
 
 	infos[0].Name = "modified"
-	infos[0].Parameters[0] = 'x'
+	infos[0].ParamsOneOf = schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{"changed": {Type: schema.String}})
 
 	again := registry.Infos()
 
@@ -253,11 +252,11 @@ func TestRegistryInfosIsolation(t *testing.T) {
 		t.Fatal("tool name was modified")
 	}
 
-	if !bytes.Equal(again[0].Parameters, expected) {
+	if !bytes.Equal(toolSchemaJSON(t, again[0]), expected) {
 		t.Fatal("tool parameters were modified")
 	}
 
-	if !bytes.Equal(tool.Info().Parameters, expected) {
+	if !bytes.Equal(toolSchemaJSON(t, tool.Info()), expected) {
 		t.Fatal("original tool was modified")
 	}
 }

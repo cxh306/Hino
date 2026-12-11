@@ -1,7 +1,6 @@
 package schema
 
 import (
-	"encoding/json"
 	"sort"
 
 	"github.com/eino-contrib/jsonschema"
@@ -35,9 +34,7 @@ type ToolInfo struct {
 
 	*ParamsOneOf
 
-	// Hino legacy fields.
-	Description  string
-	Parameters   json.RawMessage
+	// Hino executor scheduling policy (not sent to models).
 	ParallelSafe bool `json:"-"`
 }
 
@@ -154,7 +151,7 @@ func convertProperties(
 	return properties, required
 }
 
-// Hino legacy result.
+// Hino tool execution result.
 type ToolResult struct {
 	CallID  string
 	Name    string

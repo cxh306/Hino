@@ -459,26 +459,19 @@ func TestConcatToolCallExtraConflict(t *testing.T) {
 	}
 }
 
-func TestConcatMessageLegacyFields(t *testing.T) {
+func TestConcatMessageToolErrorStatus(t *testing.T) {
 	index := 0
 
 	got, err := ConcatMessages([]*Message{
 		{
 			IsError: true,
 			ToolCalls: []ToolCall{
-				{
-					Index:     &index,
-					Name:      "search",
-					Arguments: `{"query":`,
-				},
+				{Index: &index, Function: FunctionCall{Name: "search", Arguments: `{"query":`}},
 			},
 		},
 		{
 			ToolCalls: []ToolCall{
-				{
-					Index:     &index,
-					Arguments: `"Go"}`,
-				},
+				{Index: &index, Function: FunctionCall{Arguments: `"Go"}`}},
 			},
 		},
 	})
@@ -489,8 +482,8 @@ func TestConcatMessageLegacyFields(t *testing.T) {
 
 	if !got.IsError ||
 		len(got.ToolCalls) != 1 ||
-		got.ToolCalls[0].Name != "search" ||
-		got.ToolCalls[0].Arguments != `{"query":"Go"}` {
+		got.ToolCalls[0].Function.Name != "search" ||
+		got.ToolCalls[0].Function.Arguments != `{"query":"Go"}` {
 		t.Fatalf("got %+v", got)
 	}
 }

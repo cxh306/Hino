@@ -10,34 +10,23 @@ import (
 func TestValidateModelResponse(t *testing.T) {
 	tests := []struct {
 		name     string
-		response *schema.GenerateResponse
+		response *schema.Message
 		wantErr  error
 	}{
 		{
-			name: "valid_stop",
-			response: &schema.GenerateResponse{
-				Message:      schema.AssistantMessage("answer"),
-				FinishReason: schema.FinishStop,
-			},
+			name:     "valid_stop",
+			response: testResponse(schema.AssistantMessage("answer"), schema.FinishStop, nil),
 		},
 		{
 			name: "valid_tool_calls",
 			response: makeToolResponse(
-				schema.ToolCall{
-					ID:        "call_001",
-					Name:      "query_port",
-					Arguments: `{"port":8090}`,
-				},
+				schema.ToolCall{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 			),
 		},
 		{
 			name: "invalid_arguments_belong_to_tool",
 			response: makeToolResponse(
-				schema.ToolCall{
-					ID:        "call_001",
-					Name:      "query_port",
-					Arguments: `invalid json`,
-				},
+				schema.ToolCall{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `invalid json`}},
 			),
 		},
 		{
@@ -45,33 +34,24 @@ func TestValidateModelResponse(t *testing.T) {
 			wantErr: ErrInvalidModelResponse,
 		},
 		{
-			name: "wrong_role",
-			response: &schema.GenerateResponse{
-				Message:      schema.UserMessage("answer"),
-				FinishReason: schema.FinishStop,
-			},
-			wantErr: ErrInvalidModelResponse,
+			name:     "wrong_role",
+			response: testResponse(schema.UserMessage("answer"), schema.FinishStop, nil),
+			wantErr:  ErrInvalidModelResponse,
 		},
 		{
-			name: "empty_answer",
-			response: &schema.GenerateResponse{
-				Message:      schema.AssistantMessage(" "),
-				FinishReason: schema.FinishStop,
-			},
-			wantErr: ErrInvalidModelResponse,
+			name:     "empty_answer",
+			response: testResponse(schema.AssistantMessage(" "), schema.FinishStop, nil),
+			wantErr:  ErrInvalidModelResponse,
 		},
 		{
 			name: "stop_contains_tool_calls",
-			response: &schema.GenerateResponse{
-				Message: schema.Message{
-					Role:    schema.RoleAssistant,
-					Content: "answer",
-					ToolCalls: []schema.ToolCall{
-						{ID: "1", Name: "query_port"},
-					},
+			response: testResponse(schema.Message{
+				Role:    schema.Assistant,
+				Content: "answer",
+				ToolCalls: []schema.ToolCall{
+					{ID: "1", Function: schema.FunctionCall{Name: "query_port"}},
 				},
-				FinishReason: schema.FinishStop,
-			},
+			}, schema.FinishStop, nil),
 			wantErr: ErrInvalidModelResponse,
 		},
 		{
@@ -80,28 +60,19 @@ func TestValidateModelResponse(t *testing.T) {
 			wantErr:  ErrInvalidModelResponse,
 		},
 		{
-			name: "truncated",
-			response: &schema.GenerateResponse{
-				Message:      schema.AssistantMessage("partial"),
-				FinishReason: schema.FinishLength,
-			},
-			wantErr: ErrModelOutputTruncated,
+			name:     "truncated",
+			response: testResponse(schema.AssistantMessage("partial"), schema.FinishLength, nil),
+			wantErr:  ErrModelOutputTruncated,
 		},
 		{
-			name: "refused",
-			response: &schema.GenerateResponse{
-				Message:      schema.AssistantMessage(""),
-				FinishReason: schema.FinishRefusal,
-			},
-			wantErr: ErrModelRefused,
+			name:     "refused",
+			response: testResponse(schema.AssistantMessage(""), schema.FinishRefusal, nil),
+			wantErr:  ErrModelRefused,
 		},
 		{
-			name: "unknown_finish_reason",
-			response: &schema.GenerateResponse{
-				Message:      schema.AssistantMessage("answer"),
-				FinishReason: schema.FinishUnknown,
-			},
-			wantErr: ErrInvalidModelResponse,
+			name:     "unknown_finish_reason",
+			response: testResponse(schema.AssistantMessage("answer"), schema.FinishUnknown, nil),
+			wantErr:  ErrInvalidModelResponse,
 		},
 	}
 
@@ -122,8 +93,8 @@ func TestValidateModelResponse(t *testing.T) {
 
 func TestValidateToolResults(t *testing.T) {
 	calls := []schema.ToolCall{
-		{ID: "1", Name: "query_port"},
-		{ID: "2", Name: "read_log"},
+		{ID: "1", Function: schema.FunctionCall{Name: "query_port"}},
+		{ID: "2", Function: schema.FunctionCall{Name: "read_log"}},
 	}
 
 	tests := []struct {

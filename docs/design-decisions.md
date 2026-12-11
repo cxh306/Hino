@@ -8,25 +8,25 @@ Problem:
 不同模型 Provider 存在协议差异。
 
 Decision:
-定义统一 ChatModel 接口，并通过 Adapter
+定义统一 BaseChatModel 接口，并通过 Adapter
 完成协议转换。
 
 Trade-off:
 需要维护各 Provider 的兼容性，
 但 Runtime 不需要感知协议细节。
 
-## ADR-002: Optional Streaming Interface
+## ADR-002: Unified Streaming Interface
 
 Problem:
 并非所有模型都支持 Streaming。
 
 Decision:
-独立定义 StreamingChatModel 接口，
-通过类型断言进行能力检测。
+BaseChatModel 统一提供 Generate 和 Stream，
+通过 StreamReader 传递 Message 分片，由 Schema 层完成业务聚合。
 
 Trade-off:
-非流式模型可以继续运行，
-但降级时不会产生实时 TextDelta。
+非流式模型可将完整 Message 包装为单分片流，
+但不具备真实增量生成能力。
 
 ## ADR-003: Generic Tool
 

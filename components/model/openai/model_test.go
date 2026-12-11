@@ -12,13 +12,38 @@ import (
 	"testing"
 	"time"
 
+	"hino/components/model"
 	"hino/schema"
 )
 
 const textResponse = `{"choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":50,"prompt_tokens_details":{"cached_tokens":20},"completion_tokens_details":{"reasoning_tokens":10}}}`
 
-func request() schema.GenerateRequest {
-	return schema.GenerateRequest{History: []schema.Message{schema.UserMessage("hello")}}
+type testCall struct {
+	History         []schema.Message
+	ToolInfo        []schema.ToolInfo
+	MaxOutputTokens int
+}
+
+func request() testCall { return testCall{History: []schema.Message{schema.UserMessage("hello")}} }
+func (c testCall) input() []*schema.Message {
+	out := make([]*schema.Message, len(c.History))
+	for i := range c.History {
+		out[i] = &c.History[i]
+	}
+	return out
+}
+func (c testCall) options() []model.Option {
+	tools := make([]*schema.ToolInfo, len(c.ToolInfo))
+	for i := range c.ToolInfo {
+		tools[i] = &c.ToolInfo[i]
+	}
+	return []model.Option{model.WithTemperature(0), model.WithMaxTokens(c.MaxOutputTokens), model.WithTools(tools)}
+}
+func generateTest(ctx context.Context, m *OpenAIModel, c testCall) (*schema.Message, error) {
+	return m.Generate(ctx, c.input(), c.options()...)
+}
+func wireTest(m string, c testCall, field TokenLimitField) (chatRequest, error) {
+	return toChatRequest(c.input(), model.GetCommonOptions(nil, append(c.options(), model.WithModel(m))...), field, nil)
 }
 
 func testModel(t *testing.T, handler http.HandlerFunc) *OpenAIModel {
@@ -75,11 +100,11 @@ func TestOpenAIModelGenerate(t *testing.T) {
 	})
 	req := request()
 	req.MaxOutputTokens = 1024
-	resp, err := m.Generate(context.Background(), req)
+	resp, err := generateTest(context.Background(), m, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Message.Content != "hello" || resp.FinishReason != schema.FinishStop || resp.Usage.TotalTokens() != 150 || resp.Usage.CacheReadTokens != 20 || resp.Usage.ReasoningTokens != 10 {
+	if resp.Content != "hello" || resp.ResponseMeta.FinishReason != schema.FinishStop || resp.ResponseMeta.Usage.TotalTokens() != 150 || resp.ResponseMeta.Usage.CacheReadTokens != 20 || resp.ResponseMeta.Usage.ReasoningTokens != 10 {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 }
@@ -88,19 +113,19 @@ func TestOpenAIModelToolCalls(t *testing.T) {
 	m := testModel(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"query_port","arguments":"{bad"}},{"id":"c2","type":"function","function":{"name":"read_log","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
 	})
-	resp, err := m.Generate(context.Background(), request())
+	resp, err := generateTest(context.Background(), m, request())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.FinishReason != schema.FinishToolCalls || len(resp.Message.ToolCalls) != 2 || resp.Message.ToolCalls[0].Arguments != "{bad" || resp.Message.ToolCalls[1].ID != "c2" {
+	if resp.ResponseMeta.FinishReason != schema.FinishToolCalls || len(resp.ToolCalls) != 2 || resp.ToolCalls[0].Function.Arguments != "{bad" || resp.ToolCalls[1].ID != "c2" {
 		t.Fatalf("unexpected calls: %+v", resp)
 	}
 }
 
 func TestOpenAIModelToolHistory(t *testing.T) {
 	req := request()
-	req.History = append(req.History, schema.Message{Role: schema.Role("assistant"), ToolCalls: []schema.ToolCall{{ID: "c1", Name: "query_port", Arguments: `{"port":8090}`}}}, schema.Message{Role: schema.Role("tool"), ToolCallID: "c1", Content: "INVALID_ARGUMENTS", IsError: true})
-	req.ToolInfo = []schema.ToolInfo{{Name: "query_port", Parameters: json.RawMessage(`{"type":"object"}`), ParallelSafe: true}}
+	req.History = append(req.History, schema.Message{Role: schema.RoleType("assistant"), ToolCalls: []schema.ToolCall{{ID: "c1", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}}}}, schema.Message{Role: schema.RoleType("tool"), ToolCallID: "c1", Content: "INVALID_ARGUMENTS", IsError: true})
+	req.ToolInfo = []schema.ToolInfo{{Name: "query_port", ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}), ParallelSafe: true}}
 	m := testModel(t, func(w http.ResponseWriter, r *http.Request) {
 		var body chatRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -117,15 +142,15 @@ func TestOpenAIModelToolHistory(t *testing.T) {
 		if a.Content != nil || len(a.ToolCalls) != 1 || a.ToolCalls[0].ID != b.ToolCallID || b.Content == nil || *b.Content != "INVALID_ARGUMENTS" {
 			t.Error("incorrect tool history")
 		}
-		if body.Tools[0].Type != "function" || string(body.Tools[0].Function.Parameters) != `{"type":"object"}` {
+		if body.Tools[0].Type != "function" || !strings.Contains(string(body.Tools[0].Function.Parameters), `"type":"object"`) {
 			t.Error("incorrect tool definition")
 		}
 		fmt.Fprint(w, textResponse)
 	})
-	if _, err := m.Generate(context.Background(), req); err != nil {
+	if _, err := generateTest(context.Background(), m, req); err != nil {
 		t.Fatal(err)
 	}
-	wire, err := toChatRequest("m", req, TokenLimitCompletion)
+	wire, err := wireTest("m", req, TokenLimitCompletion)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +174,7 @@ func TestOpenAIModelAPIError(t *testing.T) {
 				}
 				fmt.Fprint(w, `{"error":{"type":"invalid_request_error","code":"bad_key","message":"test-secret"}}`)
 			})
-			_, err := m.Generate(context.Background(), request())
+			_, err := generateTest(context.Background(), m, request())
 			var apiErr *APIError
 			if !errors.As(err, &apiErr) || apiErr.StatusCode != status {
 				t.Fatalf("got %v", err)
@@ -178,7 +203,7 @@ func TestOpenAIModelCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := m.Generate(ctx, request()); done <- err }()
+	go func() { _, err := generateTest(ctx, m, request()); done <- err }()
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
@@ -199,7 +224,7 @@ func TestOpenAIModelInvalidResponse(t *testing.T) {
 	for i, body := range []string{`not json`, `{"choices":[]}`, `{"choices":[{"index":0,"message":{"role":"assistant"},"finish_reason":"tool_calls"}]}`, `{"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"x"}},{"id":"c","type":"function","function":{"name":"y"}}]},"finish_reason":"tool_calls"}]}`, `{"choices":[{},{}]}`} {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			m := testModel(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) })
-			if _, err := m.Generate(context.Background(), request()); err == nil {
+			if _, err := generateTest(context.Background(), m, request()); err == nil {
 				t.Fatal("expected protocol error")
 			}
 		})
@@ -217,7 +242,7 @@ func TestOpenAIModelFinishReason(t *testing.T) {
 	}
 	refusal := "cannot comply"
 	resp, err := fromChatResponse(chatResponse{Choices: []chatChoice{{FinishReason: "stop", Message: chatResponseMessage{Role: "assistant", Refusal: &refusal, ToolCalls: []chatToolCall{{ID: "c"}}}}}})
-	if err != nil || resp.FinishReason != schema.FinishRefusal || len(resp.Message.ToolCalls) != 0 {
+	if err != nil || resp.ResponseMeta.FinishReason != schema.FinishRefusal || len(resp.ToolCalls) != 0 {
 		t.Fatalf("refusal mishandled: %v %v", resp, err)
 	}
 }
@@ -235,22 +260,25 @@ func TestOpenAIModelUsage(t *testing.T) {
 
 func TestOpenAIModelRequestIsolation(t *testing.T) {
 	req := request()
-	req.ToolInfo = []schema.ToolInfo{{Name: "x", Parameters: json.RawMessage(`{"type":"object"}`)}}
-	original := append([]byte(nil), req.ToolInfo[0].Parameters...)
-	wire, err := toChatRequest("m", req, TokenLimitCompletion)
+	req.ToolInfo = []schema.ToolInfo{{Name: "x", ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{})}}
+	sc, _ := req.ToolInfo[0].ToJSONSchema()
+	original, _ := json.Marshal(sc)
+	wire, err := wireTest("m", req, TokenLimitCompletion)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wire.Tools[0].Function.Parameters[0] = '!'
 	*wire.Messages[0].Content = "modified"
-	if !reflect.DeepEqual([]byte(req.ToolInfo[0].Parameters), original) || req.History[0].Content != "hello" {
+	sc, _ = req.ToolInfo[0].ToJSONSchema()
+	after, _ := json.Marshal(sc)
+	if !reflect.DeepEqual(after, original) || req.History[0].Content != "hello" {
 		t.Fatal("request mutated")
 	}
 }
 
 func TestOpenAIModelResponseLimit(t *testing.T) {
 	m := testModel(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, strings.Repeat("x", maxResponseBytes+1)) })
-	if _, err := m.Generate(context.Background(), request()); !errors.Is(err, ErrResponseTooLarge) {
+	if _, err := generateTest(context.Background(), m, request()); !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -294,7 +322,7 @@ func TestOpenAIModelTokenLimitField(t *testing.T) {
 			}
 			req := request()
 			req.MaxOutputTokens = tc.limit
-			if _, err = m.Generate(context.Background(), req); err != nil {
+			if _, err = generateTest(context.Background(), m, req); err != nil {
 				t.Fatal(err)
 			}
 		})

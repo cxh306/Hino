@@ -93,7 +93,7 @@ func (e *Executor) Execute(
 	for i, call := range calls {
 		tasks[i].call = call
 
-		t, ok := e.registry.Get(call.Name)
+		t, ok := e.registry.Get(call.Function.Name)
 		if !ok {
 			// 未找到的工具将在 executeOne 中返回错误结果。
 			continue
@@ -143,7 +143,7 @@ func (e *Executor) validateCalls(
 			)
 		}
 
-		if strings.TrimSpace(call.Name) == "" {
+		if strings.TrimSpace(call.Function.Name) == "" {
 			return fmt.Errorf(
 				"%w: empty tool name at index %d",
 				ErrInvalidToolCall,
@@ -173,7 +173,7 @@ func (e *Executor) executeOne(
 ) (result schema.ToolResult) {
 	result = schema.ToolResult{
 		CallID: task.call.ID,
-		Name:   task.call.Name,
+		Name:   task.call.Function.Name,
 	}
 
 	// 隔离工具执行期间发生的 Panic。
@@ -205,7 +205,7 @@ func (e *Executor) executeOne(
 
 	output, err := task.tool.Execute(
 		toolCtx,
-		task.call.Arguments,
+		task.call.Function.Arguments,
 	)
 
 	// 即使 Handler 返回成功，也要检查是否已经超时。

@@ -39,10 +39,7 @@ func newTestGenerator(
 
 func responseStep(content string) model.MockStep {
 	return model.MockStep{
-		Response: &schema.GenerateResponse{
-			Message:      schema.AssistantMessage(content),
-			FinishReason: schema.FinishStop,
-		},
+		Chunks: []*schema.Message{testResponse(schema.AssistantMessage(content), schema.FinishStop, nil)},
 	}
 }
 
@@ -79,16 +76,16 @@ func TestGenerateSuccess(t *testing.T) {
 
 	request := mock.Requests()[0]
 
-	if len(request.ToolInfo) != 0 {
+	if len(request.Options.Tools) != 0 {
 		t.Fatal("structured generator should not provide tools")
 	}
 
-	if request.MaxOutputTokens != 1024 {
+	if *request.Options.MaxTokens != 1024 {
 		t.Fatal("unexpected output budget")
 	}
 
 	if !strings.Contains(
-		request.History[0].Content,
+		request.Input[0].Content,
 		`"priority"`,
 	) {
 		t.Fatal("system prompt does not contain schema")
@@ -181,11 +178,11 @@ func TestGenerateRepairHistory(t *testing.T) {
 		t.Fatal("expected two requests")
 	}
 
-	if len(requests[0].History) != 2 {
+	if len(requests[0].Input) != 2 {
 		t.Fatal("unexpected initial history")
 	}
 
-	history := requests[1].History
+	history := requests[1].Input
 
 	if len(history) != 4 {
 		t.Fatalf(
@@ -196,17 +193,17 @@ func TestGenerateRepairHistory(t *testing.T) {
 
 	if !reflect.DeepEqual(
 		history[:2],
-		requests[0].History,
+		requests[0].Input,
 	) {
 		t.Fatal("initial messages were modified")
 	}
 
-	if history[2].Role != schema.RoleAssistant ||
+	if history[2].Role != schema.Assistant ||
 		history[2].Content != invalid {
 		t.Fatal("previous invalid output is missing")
 	}
 
-	if history[3].Role != schema.RoleUser {
+	if history[3].Role != schema.User {
 		t.Fatal("feedback must be a user message")
 	}
 
@@ -346,12 +343,9 @@ func TestGenerateInvalidFinishReason(t *testing.T) {
 			generator, mock := newTestGenerator(
 				t, 2,
 				model.MockStep{
-					Response: &schema.GenerateResponse{
-						Message: schema.AssistantMessage(
-							`{"steps":["检查端口"],"priority":3}`,
-						),
-						FinishReason: reason,
-					},
+					Chunks: []*schema.Message{testResponse(schema.AssistantMessage(
+						`{"steps":["检查端口"],"priority":3}`,
+					), reason, nil)},
 				},
 			)
 
@@ -377,19 +371,12 @@ func TestGenerateUnexpectedToolCall(t *testing.T) {
 	generator, mock := newTestGenerator(
 		t, 2,
 		model.MockStep{
-			Response: &schema.GenerateResponse{
-				FinishReason: schema.FinishStop,
-				Message: schema.Message{
-					Role: schema.RoleAssistant,
-					ToolCalls: []schema.ToolCall{
-						{
-							ID:        "call_001",
-							Name:      "query_port",
-							Arguments: `{"port":8090}`,
-						},
-					},
+			Chunks: []*schema.Message{testResponse(schema.Message{
+				Role: schema.Assistant,
+				ToolCalls: []schema.ToolCall{
+					{ID: "call_001", Function: schema.FunctionCall{Name: "query_port", Arguments: `{"port":8090}`}},
 				},
-			},
+			}, schema.FinishStop, nil)},
 		},
 	)
 
@@ -438,4 +425,9 @@ func TestNewGeneratorInvalidConfig(t *testing.T) {
 	if _, err := NewGenerator(mock, nil, Config{}); err == nil {
 		t.Fatal("expected nil registry error")
 	}
+}
+
+func testResponse(msg schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
+	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(reason), Usage: usage}
+	return &msg
 }

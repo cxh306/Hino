@@ -29,7 +29,7 @@ type BaseChatModel = BaseModel[*schema.Message]
 // Deprecated: Use ToolCallingChatModel instead.
 // BindTools mutates the receiver.
 // BindTools and Generate are not atomic.
-type LegacyToolBindingChatModel interface {
+type ChatModel interface {
 	BaseChatModel
 
 	BindTools(tools []*schema.ToolInfo) error

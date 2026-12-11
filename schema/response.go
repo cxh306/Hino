@@ -2,33 +2,14 @@ package schema
 
 import "encoding/json"
 
-type GenerateRequest struct {
-	// 自行设计
-	History         []Message
-	ToolInfo        []ToolInfo
-	MaxOutputTokens int
-	Temperature     float64
-
-	ResponseFormat *ResponseFormat
-}
-
-type GenerateResponse struct {
-	// 自行设计
-	Message Message
-
-	FinishReason FinishReason
-
-	Usage TokenUsage
-}
-
 type FinishReason string
 
 const (
-	FinishStop      FinishReason = "stop"
-	FinishToolCalls FinishReason = "tool_calls"
-	FinishLength    FinishReason = "length"
-	FinishRefusal   FinishReason = "refusal"
-	FinishUnknown   FinishReason = "unknown"
+	FinishStop      = "stop"
+	FinishToolCalls = "tool_calls"
+	FinishLength    = "length"
+	FinishRefusal   = "refusal"
+	FinishUnknown   = "unknown"
 )
 
 type ResponseFormat struct {

@@ -22,13 +22,13 @@ type Config struct {
 }
 
 type Generator struct {
-	model    model.ChatModel
+	model    model.BaseChatModel
 	registry *SchemaRegistry
 	config   Config
 }
 
 func NewGenerator(
-	chatModel model.ChatModel,
+	chatModel model.BaseChatModel,
 	registry *SchemaRegistry,
 	config Config,
 ) (*Generator, error) {
@@ -94,14 +94,8 @@ func Generate[T any](
 	}
 
 	// 2. 构造初始模型请求。
-	request := schema.GenerateRequest{
-		History: []schema.Message{
-			schema.SystemMessage(buildSystemPrompt(string(raw))),
-			schema.UserMessage(prompt),
-		},
-		MaxOutputTokens: generator.config.MaxOutputTokens,
-		Temperature:     generator.config.Temperature,
-	}
+	history := []schema.Message{schema.SystemMessage(buildSystemPrompt(string(raw))), schema.UserMessage(prompt)}
+	opts := []model.Option{model.WithMaxTokens(generator.config.MaxOutputTokens), model.WithTemperature(float32(generator.config.Temperature)), model.WithTools(nil)}
 
 	remainingRepairs := generator.config.MaxRepairs
 
@@ -112,7 +106,11 @@ func Generate[T any](
 		}
 
 		// 4. 调用模型。
-		response, err := generator.model.Generate(ctx, request)
+		input := make([]*schema.Message, len(history))
+		for i := range history {
+			input[i] = &history[i]
+		}
+		response, err := generator.model.Generate(ctx, input, opts...)
 
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return zero, ctxErr
@@ -129,7 +127,7 @@ func Generate[T any](
 
 		// 6. 解析并校验模型输出。
 		result, err := ParseOutput[T](
-			response.Message.Content,
+			response.Content,
 			compiled,
 		)
 		if err == nil {
@@ -155,9 +153,9 @@ func Generate[T any](
 		remainingRepairs--
 
 		// 9. 将原始错误输出及纠错反馈加入历史。
-		request.History = append(
-			request.History,
-			schema.AssistantMessage(response.Message.Content),
+		history = append(
+			history,
+			schema.AssistantMessage(response.Content),
 			schema.UserMessage(feedback),
 		)
 	}
@@ -173,7 +171,7 @@ The output must conform to the following JSON Schema:
 ` + rawSchema
 }
 
-func validateResponse(response *schema.GenerateResponse) error {
+func validateResponse(response *schema.Message) error {
 	if response == nil {
 		return fmt.Errorf(
 			"%w: response is nil",
@@ -181,23 +179,26 @@ func validateResponse(response *schema.GenerateResponse) error {
 		)
 	}
 
-	if response.FinishReason != schema.FinishStop {
+	if response.ResponseMeta == nil {
+		return fmt.Errorf("%w: missing response metadata", ErrInvalidModelResponse)
+	}
+	if response.ResponseMeta.FinishReason != schema.FinishStop {
 		return fmt.Errorf(
 			"%w: unexpected finish reason %q",
 			ErrInvalidModelResponse,
-			response.FinishReason,
+			response.ResponseMeta.FinishReason,
 		)
 	}
 
-	if response.Message.Role != schema.RoleAssistant {
+	if response.Role != schema.Assistant {
 		return fmt.Errorf(
 			"%w: unexpected message role %q",
 			ErrInvalidModelResponse,
-			response.Message.Role,
+			response.Role,
 		)
 	}
 
-	if len(response.Message.ToolCalls) > 0 {
+	if len(response.ToolCalls) > 0 {
 		return fmt.Errorf(
 			"%w: unexpected tool calls",
 			ErrInvalidModelResponse,

@@ -9,7 +9,10 @@ type chatRequest struct {
 	Tools               []chatTool    `json:"tools,omitempty"`
 	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
 	MaxTokens           int           `json:"max_tokens,omitempty"`
-	Temperature         float64       `json:"temperature"`
+	Temperature         *float32      `json:"temperature,omitempty"`
+	TopP                *float32      `json:"top_p,omitempty"`
+	Stop                []string      `json:"stop,omitempty"`
+	ToolChoice          any           `json:"tool_choice,omitempty"`
 	Stream              bool          `json:"stream"`
 
 	ResponseFormat *chatResponseFormat `json:"response_format,omitempty"`
@@ -18,6 +21,7 @@ type chatRequest struct {
 
 type chatMessage struct {
 	Role       string         `json:"role"`
+	Name       string         `json:"name,omitempty"`
 	Content    *string        `json:"content,omitempty"`
 	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
@@ -58,10 +62,11 @@ type chatChoice struct {
 }
 
 type chatResponseMessage struct {
-	Role      string         `json:"role"`
-	Content   *string        `json:"content"`
-	Refusal   *string        `json:"refusal"`
-	ToolCalls []chatToolCall `json:"tool_calls"`
+	ReasoningContent string         `json:"reasoning_content"`
+	Role             string         `json:"role"`
+	Content          *string        `json:"content"`
+	Refusal          *string        `json:"refusal"`
+	ToolCalls        []chatToolCall `json:"tool_calls"`
 }
 
 type chatUsage struct {
@@ -98,6 +103,7 @@ type chatJSONSchema struct {
 }
 
 type chatCompletionChunk struct {
+	Error   *chatError        `json:"error"`
 	Choices []chatChunkChoice `json:"choices"`
 	Usage   *chatUsage        `json:"usage"`
 }
@@ -109,10 +115,11 @@ type chatChunkChoice struct {
 }
 
 type chatDelta struct {
-	Role      string          `json:"role"`
-	Content   string          `json:"content"`
-	Refusal   string          `json:"refusal"`
-	ToolCalls []chatToolDelta `json:"tool_calls"`
+	ReasoningContent string          `json:"reasoning_content"`
+	Role             string          `json:"role"`
+	Content          string          `json:"content"`
+	Refusal          string          `json:"refusal"`
+	ToolCalls        []chatToolDelta `json:"tool_calls"`
 }
 
 type chatToolDelta struct {

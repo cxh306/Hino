@@ -2,8 +2,10 @@ package runtime
 
 import (
 	"context"
+	"io"
 
 	"hino/components/model"
+	"hino/harness/token"
 	"hino/schema"
 )
 
@@ -91,38 +93,50 @@ func (a *Agent) RunPlannedStream(
 }
 
 // generate 根据当前执行方式选择 Generate 或 Stream。
-func (a *Agent) generate(
-	ctx context.Context,
-	state *RunState,
-	request schema.GenerateRequest,
-	phase ModelPhase,
-) (*schema.GenerateResponse, error) {
-	streamingModel, ok := a.model.(model.StreamingChatModel)
-
-	if state.emitter == nil || !ok {
-		return a.model.Generate(ctx, request)
+func (a *Agent) generate(ctx context.Context, state *RunState, request token.BudgetInput, phase ModelPhase) (*schema.Message, error) {
+	input := make([]*schema.Message, len(request.History))
+	for i := range request.History {
+		input[i] = &request.History[i]
 	}
-
-	// 只输出 ReAct 和子任务执行过程。
-	// Planner、Synthesis、Verifier 等内部响应不实时输出。
-	if phase != PhaseReAct && phase != PhaseTask {
-		return a.model.Generate(ctx, request)
+	tools := make([]*schema.ToolInfo, len(request.ToolInfo))
+	for i := range request.ToolInfo {
+		tools[i] = &request.ToolInfo[i]
 	}
-
-	modelCall := state.Budget().ModelCalls()
-
-	return streamingModel.Stream(
-		ctx,
-		request,
-		func(delta string) error {
-			return state.emit(ctx, AgentEvent{
-				Type:      EventTextDelta,
-				Phase:     phase,
-				ModelCall: modelCall,
-				Delta:     delta,
-			})
-		},
-	)
+	opts := []model.Option{model.WithTemperature(float32(a.config.Temperature)), model.WithMaxTokens(request.MaxOutputTokens), model.WithTools(tools), model.WithResponseFormat(request.ResponseFormat)}
+	if state.emitter == nil || (phase != PhaseReAct && phase != PhaseTask) {
+		return a.model.Generate(ctx, input, opts...)
+	}
+	sr, err := a.model.Stream(ctx, input, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if sr == nil {
+		return nil, ErrInvalidModelResponse
+	}
+	defer sr.Close()
+	var chunks []*schema.Message
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		msg, err := sr.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if msg == nil {
+			return nil, ErrInvalidModelResponse
+		}
+		if msg.Content != "" {
+			if err := state.emit(ctx, AgentEvent{Type: EventTextDelta, Phase: phase, ModelCall: state.Budget().ModelCalls(), Delta: msg.Content}); err != nil {
+				return nil, err
+			}
+		}
+		chunks = append(chunks, msg)
+	}
+	return schema.ConcatMessages(chunks)
 }
 
 // emitRunTerminal 根据最终 RunStatus 发送终止事件。

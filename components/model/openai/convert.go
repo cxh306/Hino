@@ -1,65 +1,138 @@
 package openai
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
 
+	"hino/components/model"
 	"hino/schema"
 )
 
-func toChatRequest(modelName string, request schema.GenerateRequest, tokenLimitField TokenLimitField) (chatRequest, error) {
-	if len(request.History) == 0 {
+func toChatRequest(input []*schema.Message, opts *model.Options, tokenLimitField TokenLimitField, format *schema.ResponseFormat) (chatRequest, error) {
+	if len(input) == 0 {
 		return chatRequest{}, fmt.Errorf("message history is empty")
 	}
-	if request.MaxOutputTokens < 0 {
-		return chatRequest{}, fmt.Errorf("max output tokens cannot be negative")
+	if opts.Model == nil || strings.TrimSpace(*opts.Model) == "" {
+		return chatRequest{}, fmt.Errorf("model is required")
 	}
-	temp := float64(request.Temperature)
-	if math.IsNaN(temp) || math.IsInf(temp, 0) || temp < 0 || temp > 2 {
-		return chatRequest{}, fmt.Errorf("temperature must be between 0 and 2")
+	out := chatRequest{Model: *opts.Model, Messages: make([]chatMessage, 0, len(input)), Temperature: opts.Temperature, TopP: opts.TopP, Stop: opts.Stop, ResponseFormat: convertResponseFormat(format)}
+	if opts.Temperature != nil {
+		v := float64(*opts.Temperature)
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 2 {
+			return chatRequest{}, fmt.Errorf("temperature must be between 0 and 2")
+		}
 	}
-	out := chatRequest{Model: modelName, Messages: make([]chatMessage, 0, len(request.History)), Temperature: temp}
+	if opts.TopP != nil {
+		v := float64(*opts.TopP)
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+			return chatRequest{}, fmt.Errorf("top_p must be between 0 and 1")
+		}
+	}
+	var limit int
+	if opts.MaxTokens != nil {
+		limit = *opts.MaxTokens
+		if limit < 0 {
+			return chatRequest{}, fmt.Errorf("max tokens cannot be negative")
+		}
+	}
 	switch tokenLimitField {
 	case TokenLimitCompletion:
-		out.MaxCompletionTokens = int(request.MaxOutputTokens)
+		out.MaxCompletionTokens = limit
 	case TokenLimitLegacy:
-		out.MaxTokens = int(request.MaxOutputTokens)
+		out.MaxTokens = limit
 	default:
 		return chatRequest{}, fmt.Errorf("invalid token limit field")
 	}
-	for i, message := range request.History {
-		converted, err := toChatMessage(message)
+	for i, msg := range input {
+		if msg == nil {
+			return chatRequest{}, fmt.Errorf("nil message at %d", i)
+		}
+		converted, err := toChatMessage(*msg)
 		if err != nil {
 			return chatRequest{}, fmt.Errorf("message %d: %w", i, err)
 		}
 		out.Messages = append(out.Messages, converted)
 	}
-	names := make(map[string]struct{}, len(request.ToolInfo))
-	for i, tool := range request.ToolInfo {
-		if strings.TrimSpace(tool.Name) == "" {
-			return chatRequest{}, fmt.Errorf("tool %d: empty name", i)
-		}
-		if _, ok := names[tool.Name]; ok {
-			return chatRequest{}, fmt.Errorf("tool %d: duplicate name", i)
-		}
-		names[tool.Name] = struct{}{}
-		params := bytes.TrimSpace(tool.Parameters)
-		if len(params) == 0 || params[0] != '{' || !json.Valid(params) {
-			return chatRequest{}, fmt.Errorf("tool %d: parameters must be a JSON object", i)
-		}
-		out.Tools = append(out.Tools, toChatTool(tool))
+	var err error
+	out.Tools, err = toChatTools(opts.Tools)
+	if err != nil {
+		return chatRequest{}, err
 	}
+	if len(opts.AllowedToolNames) > 0 {
+		allowed := map[string]bool{}
+		for _, n := range opts.AllowedToolNames {
+			allowed[n] = true
+		}
+		filtered := make([]chatTool, 0, len(out.Tools))
+		for _, t := range out.Tools {
+			if allowed[t.Function.Name] {
+				filtered = append(filtered, t)
+				delete(allowed, t.Function.Name)
+			}
+		}
+		if len(allowed) > 0 {
+			return chatRequest{}, fmt.Errorf("unknown allowed tool")
+		}
+		out.Tools = filtered
+	}
+	if opts.ToolChoice != nil {
+		switch *opts.ToolChoice {
+		case schema.ToolChoiceForbidden:
+			out.ToolChoice = "none"
+		case schema.ToolChoiceAllowed:
+			out.ToolChoice = "auto"
+		case schema.ToolChoiceForced:
+			if len(out.Tools) == 0 {
+				return chatRequest{}, fmt.Errorf("forced tool choice requires tools")
+			}
+			out.ToolChoice = "required"
+		default:
+			return chatRequest{}, fmt.Errorf("unsupported tool choice")
+		}
+		if len(out.Tools) == 0 {
+			out.ToolChoice = nil
+		}
+	}
+	return out, nil
+}
 
-	out.ResponseFormat = convertResponseFormat(request.ResponseFormat)
-
+func toChatTools(tools []*schema.ToolInfo) ([]chatTool, error) {
+	var out []chatTool
+	names := map[string]bool{}
+	for i, t := range tools {
+		if t == nil || strings.TrimSpace(t.Name) == "" {
+			return nil, fmt.Errorf("invalid tool at %d", i)
+		}
+		if names[t.Name] {
+			return nil, fmt.Errorf("duplicate tool %q", t.Name)
+		}
+		names[t.Name] = true
+		sc, err := t.ToJSONSchema()
+		if err != nil {
+			return nil, fmt.Errorf("tool %q: %w", t.Name, err)
+		}
+		params := json.RawMessage(`{"type":"object","properties":{}}`)
+		if sc != nil {
+			params, err = json.Marshal(sc)
+			if err != nil {
+				return nil, fmt.Errorf("tool %q: %w", t.Name, err)
+			}
+			if sc.Type != "object" && sc.Type != "" {
+				return nil, fmt.Errorf("tool %q parameters must be an object", t.Name)
+			}
+		}
+		if len(params) == 0 || params[0] != '{' || !json.Valid(params) {
+			return nil, fmt.Errorf("tool %q parameters must be a JSON object", t.Name)
+		}
+		out = append(out, chatTool{Type: "function", Function: chatFunction{Name: t.Name, Description: t.Desc, Parameters: params}})
+	}
 	return out, nil
 }
 
 func toChatMessage(message schema.Message) (chatMessage, error) {
-	out := chatMessage{Role: string(message.Role)}
+	out := chatMessage{Role: string(message.Role), Name: message.Name}
 	content := message.Content
 	switch out.Role {
 	case "system", "user":
@@ -76,14 +149,18 @@ func toChatMessage(message schema.Message) (chatMessage, error) {
 		}
 		ids := make(map[string]struct{}, len(message.ToolCalls))
 		for _, call := range message.ToolCalls {
-			if strings.TrimSpace(call.ID) == "" || strings.TrimSpace(call.Name) == "" {
+			name, args := call.Function.Name, call.Function.Arguments
+			if call.Type != "" && call.Type != "function" {
+				return chatMessage{}, fmt.Errorf("unsupported tool type")
+			}
+			if strings.TrimSpace(call.ID) == "" || strings.TrimSpace(name) == "" {
 				return chatMessage{}, fmt.Errorf("tool call ID and name are required")
 			}
 			if _, ok := ids[call.ID]; ok {
 				return chatMessage{}, fmt.Errorf("duplicate tool call ID")
 			}
 			ids[call.ID] = struct{}{}
-			out.ToolCalls = append(out.ToolCalls, chatToolCall{ID: call.ID, Type: "function", Function: chatFunctionCall{Name: call.Name, Arguments: call.Arguments}})
+			out.ToolCalls = append(out.ToolCalls, chatToolCall{ID: call.ID, Type: "function", Function: chatFunctionCall{Name: name, Arguments: args}})
 		}
 	case "tool":
 		if strings.TrimSpace(message.ToolCallID) == "" || len(message.ToolCalls) != 0 {
@@ -97,11 +174,7 @@ func toChatMessage(message schema.Message) (chatMessage, error) {
 	return out, nil
 }
 
-func toChatTool(tool schema.ToolInfo) chatTool {
-	return chatTool{Type: "function", Function: chatFunction{Name: tool.Name, Description: tool.Description, Parameters: bytes.Clone(tool.Parameters)}}
-}
-
-func fromChatResponse(response chatResponse) (*schema.GenerateResponse, error) {
+func fromChatResponse(response chatResponse) (*schema.Message, error) {
 	if len(response.Choices) != 1 {
 		return nil, fmt.Errorf("expected exactly one choice, got %d", len(response.Choices))
 	}
@@ -110,14 +183,14 @@ func fromChatResponse(response chatResponse) (*schema.GenerateResponse, error) {
 		return nil, fmt.Errorf("invalid assistant choice")
 	}
 	finish := fromFinishReason(choice.FinishReason)
-	message := schema.Message{Role: schema.Role("assistant")}
+	msg := &schema.Message{Role: schema.Assistant, ReasoningContent: choice.Message.ReasoningContent}
 	if choice.Message.Content != nil {
-		message.Content = *choice.Message.Content
+		msg.Content = *choice.Message.Content
 	}
 	if choice.Message.Refusal != nil && *choice.Message.Refusal != "" {
 		finish = schema.FinishRefusal
-		if message.Content == "" {
-			message.Content = *choice.Message.Refusal
+		if msg.Content == "" {
+			msg.Content = *choice.Message.Refusal
 		}
 	}
 	switch finish {
@@ -125,17 +198,16 @@ func fromChatResponse(response chatResponse) (*schema.GenerateResponse, error) {
 		if len(choice.Message.ToolCalls) == 0 {
 			return nil, fmt.Errorf("tool_calls finish reason without tool calls")
 		}
-		ids := make(map[string]struct{}, len(choice.Message.ToolCalls))
-		for _, call := range choice.Message.ToolCalls {
-			if call.Type != "function" || strings.TrimSpace(call.ID) == "" || strings.TrimSpace(call.Function.Name) == "" {
+		ids := map[string]bool{}
+		for _, c := range choice.Message.ToolCalls {
+			if c.Type != "function" || strings.TrimSpace(c.ID) == "" || strings.TrimSpace(c.Function.Name) == "" {
 				return nil, fmt.Errorf("invalid function tool call")
 			}
-			if _, ok := ids[call.ID]; ok {
+			if ids[c.ID] {
 				return nil, fmt.Errorf("duplicate tool call ID")
 			}
-			ids[call.ID] = struct{}{}
-			// Do not parse Arguments here. The Tool Executor owns parameter validation.
-			message.ToolCalls = append(message.ToolCalls, schema.ToolCall{ID: call.ID, Name: call.Function.Name, Arguments: call.Function.Arguments})
+			ids[c.ID] = true
+			msg.ToolCalls = append(msg.ToolCalls, schema.ToolCall{ID: c.ID, Type: c.Type, Function: schema.FunctionCall{Name: c.Function.Name, Arguments: c.Function.Arguments}})
 		}
 	case schema.FinishStop:
 		if len(choice.Message.ToolCalls) != 0 {
@@ -144,14 +216,13 @@ func fromChatResponse(response chatResponse) (*schema.GenerateResponse, error) {
 		if choice.Message.Content == nil {
 			return nil, fmt.Errorf("stop finish reason without content")
 		}
-	default:
-		// Never expose partial/refused/unknown calls as executable tool calls.
 	}
-	var usage schema.TokenUsage
+	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(finish)}
 	if response.Usage != nil {
-		usage = fromChatUsage(*response.Usage)
+		u := fromChatUsage(*response.Usage)
+		msg.ResponseMeta.Usage = &u
 	}
-	return &schema.GenerateResponse{Message: message, FinishReason: finish, Usage: usage}, nil
+	return msg, nil
 }
 
 func fromFinishReason(reason string) schema.FinishReason {
@@ -162,7 +233,7 @@ func fromFinishReason(reason string) schema.FinishReason {
 		return schema.FinishToolCalls
 	case "length":
 		return schema.FinishLength
-	case "content_filter":
+	case "content_filter", "refusal":
 		return schema.FinishRefusal
 	default:
 		return schema.FinishUnknown
@@ -206,20 +277,5 @@ func normalizeStreamFinishReason(
 		return schema.FinishRefusal
 	}
 
-	switch reason {
-	case "stop":
-		return schema.FinishStop
-
-	case "tool_calls":
-		return schema.FinishToolCalls
-
-	case "length":
-		return schema.FinishLength
-
-	case "content_filter", "refusal":
-		return schema.FinishRefusal
-
-	default:
-		return schema.FinishUnknown
-	}
+	return fromFinishReason(reason)
 }

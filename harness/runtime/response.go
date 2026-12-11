@@ -8,7 +8,7 @@ import (
 )
 
 func validateModelResponse(
-	response *schema.GenerateResponse,
+	response *schema.Message,
 ) error {
 	if response == nil {
 		return fmt.Errorf(
@@ -17,9 +17,10 @@ func validateModelResponse(
 		)
 	}
 
-	message := response.Message
+	message := response
+	finish, _ := modelMetadata(response)
 
-	if message.Role != schema.RoleAssistant {
+	if message.Role != schema.Assistant {
 		return fmt.Errorf(
 			"%w: unexpected role %q",
 			ErrInvalidModelResponse,
@@ -27,7 +28,7 @@ func validateModelResponse(
 		)
 	}
 
-	switch response.FinishReason {
+	switch finish {
 	case schema.FinishStop:
 		if len(message.ToolCalls) != 0 {
 			return fmt.Errorf(
@@ -62,7 +63,7 @@ func validateModelResponse(
 		return fmt.Errorf(
 			"%w: unsupported finish reason %q",
 			ErrInvalidModelResponse,
-			response.FinishReason,
+			finish,
 		)
 	}
 }
@@ -91,7 +92,7 @@ func validateToolResults(
 			)
 		}
 
-		if call.Name != result.Name {
+		if call.Function.Name != result.Name {
 			return fmt.Errorf(
 				"%w: tool name mismatch at index %d",
 				ErrInvalidToolResults,
@@ -101,4 +102,15 @@ func validateToolResults(
 	}
 
 	return nil
+}
+
+func modelMetadata(msg *schema.Message) (schema.FinishReason, schema.TokenUsage) {
+	if msg == nil || msg.ResponseMeta == nil {
+		return schema.FinishUnknown, schema.TokenUsage{}
+	}
+	var usage schema.TokenUsage
+	if msg.ResponseMeta.Usage != nil {
+		usage = *msg.ResponseMeta.Usage
+	}
+	return schema.FinishReason(msg.ResponseMeta.FinishReason), usage
 }

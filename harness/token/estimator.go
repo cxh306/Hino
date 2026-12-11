@@ -1,6 +1,9 @@
 package token
 
-import "hino/schema"
+import (
+	"encoding/json"
+	"hino/schema"
+)
 
 const (
 	asciiCharsPerToken = 4
@@ -17,7 +20,7 @@ func NewEstimator() *Estimator {
 }
 
 func (e *Estimator) CountInput(
-	request schema.GenerateRequest,
+	request BudgetInput,
 ) int {
 	total := requestOverhead
 
@@ -70,8 +73,8 @@ func estimateToolCall(call schema.ToolCall) int {
 	total := toolCallOverhead
 
 	total += estimateText(call.ID)
-	total += estimateText(call.Name)
-	total += estimateText(call.Arguments)
+	total += estimateText(call.Function.Name)
+	total += estimateText(call.Function.Arguments)
 
 	return total
 }
@@ -80,8 +83,12 @@ func estimateTool(tool schema.ToolInfo) int {
 	total := toolInfoOverhead
 
 	total += estimateText(tool.Name)
-	total += estimateText(tool.Description)
-	total += estimateText(string(tool.Parameters))
+	total += estimateText(tool.Desc)
+	if sc, err := tool.ToJSONSchema(); err == nil && sc != nil {
+		if data, err := json.Marshal(sc); err == nil {
+			total += estimateText(string(data))
+		}
+	}
 
 	return total
 }

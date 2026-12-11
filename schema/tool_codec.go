@@ -13,19 +13,13 @@ type toolInfoWire struct {
 	HasParamsOneOf bool                      `json:"has_params_one_of,omitempty"`
 	Params         map[string]*ParameterInfo `json:"params,omitempty"`
 	JSONSchema     *jsonschema.Schema        `json:"json_schema,omitempty"`
-
-	// Hino legacy fields.
-	Description string          `json:"Description,omitempty"`
-	Parameters  json.RawMessage `json:"Parameters,omitempty"`
 }
 
 func (t ToolInfo) MarshalJSON() ([]byte, error) {
 	wire := toolInfoWire{
-		Name:        t.Name,
-		Desc:        t.Desc,
-		Extra:       t.Extra,
-		Description: t.Description,
-		Parameters:  t.Parameters,
+		Name:  t.Name,
+		Desc:  t.Desc,
+		Extra: t.Extra,
 	}
 
 	if t.ParamsOneOf != nil {
@@ -47,8 +41,7 @@ func (t *ToolInfo) UnmarshalJSON(data []byte) error {
 	t.Name = wire.Name
 	t.Desc = wire.Desc
 	t.Extra = wire.Extra
-	t.Description = wire.Description
-	t.Parameters = wire.Parameters
+
 	t.ParallelSafe = false
 	t.ParamsOneOf = nil
 

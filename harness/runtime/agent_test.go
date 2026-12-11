@@ -15,89 +15,77 @@ import (
 )
 
 type modelStep struct {
-	response *schema.GenerateResponse
+	response *schema.Message
 	err      error
 }
 
 type scriptedModel struct {
 	steps    []modelStep
-	requests []schema.GenerateRequest
+	requests []model.MockRequest
 }
 
-var _ model.ChatModel = (*scriptedModel)(nil)
+var _ model.BaseChatModel = (*scriptedModel)(nil)
 
-func (m *scriptedModel) Generate(
-	ctx context.Context,
-	request schema.GenerateRequest,
-) (*schema.GenerateResponse, error) {
+func (m *scriptedModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
 	index := len(m.requests)
-
-	m.requests = append(
-		m.requests,
-		request.Clone(),
-	)
-
+	messages := make([]*schema.Message, len(input))
+	for i, msg := range input {
+		if msg != nil {
+			c := msg.Clone()
+			messages[i] = &c
+		}
+	}
+	m.requests = append(m.requests, model.MockRequest{Input: messages, Options: model.GetCommonOptions(nil, opts...), ResponseFormat: model.ResolveResponseFormat(opts...)})
 	if index >= len(m.steps) {
 		return nil, errors.New("mock model exhausted")
 	}
-
 	step := m.steps[index]
-
 	if step.err != nil {
 		return nil, step.err
 	}
-
 	if step.response == nil {
 		return nil, nil
 	}
-
 	response := step.response.Clone()
-
 	return &response, nil
+}
+func (m *scriptedModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	msg, err := m.Generate(ctx, input, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
 }
 
 func makeStopResponse(
 	answer string,
-) *schema.GenerateResponse {
-	return &schema.GenerateResponse{
-		Message:      schema.AssistantMessage(answer),
-		FinishReason: schema.FinishStop,
-		Usage: schema.TokenUsage{
-			InputTokens:  100,
-			OutputTokens: 20,
-		},
-	}
+) *schema.Message {
+	return testResponse(schema.AssistantMessage(answer), schema.FinishStop, &schema.TokenUsage{
+		InputTokens:  100,
+		OutputTokens: 20,
+	})
 }
 
 func makeToolResponse(
 	calls ...schema.ToolCall,
-) *schema.GenerateResponse {
+) *schema.Message {
 	message := schema.AssistantMessage("")
 	message.ToolCalls = calls
 
-	return &schema.GenerateResponse{
-		Message:      message,
-		FinishReason: schema.FinishToolCalls,
-		Usage: schema.TokenUsage{
-			InputTokens:  100,
-			OutputTokens: 20,
-		},
-	}
+	return testResponse(message, schema.FinishToolCalls, &schema.TokenUsage{
+		InputTokens:  100,
+		OutputTokens: 20,
+	})
 }
 
 func makePortCall(
 	id string,
 	port int,
 ) schema.ToolCall {
-	return schema.ToolCall{
-		ID:        id,
-		Name:      "query_port",
-		Arguments: fmt.Sprintf(`{"port":%d}`, port),
-	}
+	return schema.ToolCall{ID: id, Function: schema.FunctionCall{Name: "query_port", Arguments: fmt.Sprintf(`{"port":%d}`, port)}}
 }
 
 type testPortInput struct {
@@ -147,7 +135,7 @@ func successfulPortHandler(
 
 func newTestAgent(
 	t *testing.T,
-	chatModel model.ChatModel,
+	chatModel model.BaseChatModel,
 	registry *tool.Registry,
 	budget RunBudget,
 	contextWindow int,
@@ -230,4 +218,9 @@ func assertRunResult(
 		result.FinishedAt.IsZero() {
 		t.Fatal("missing run timestamps")
 	}
+}
+
+func testResponse(msg schema.Message, reason schema.FinishReason, usage *schema.TokenUsage) *schema.Message {
+	msg.ResponseMeta = &schema.ResponseMeta{FinishReason: string(reason), Usage: usage}
+	return &msg
 }
