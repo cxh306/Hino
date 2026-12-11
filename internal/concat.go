@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -70,4 +71,199 @@ func GetConcatFunc(
 		}
 		return results[0], err
 	}
+}
+
+func ConcatItems[T any](items []T) (T, error) {
+	var result T
+
+	switch len(items) {
+	case 0:
+		return result, fmt.Errorf("empty concat input")
+	case 1:
+		return items[0], nil
+	}
+
+	v := reflect.ValueOf(items)
+
+	var aggregated reflect.Value
+	var err error
+
+	if v.Type().Elem().Kind() == reflect.Map {
+		aggregated, err = concatMaps(v)
+	} else {
+		aggregated, err = ConcatSliceValue(v)
+	}
+
+	if err != nil {
+		return result, err
+	}
+
+	reflect.ValueOf(&result).Elem().Set(aggregated)
+
+	return result, nil
+}
+
+func ConcatSliceValue(
+	input reflect.Value,
+) (reflect.Value, error) {
+	typ := input.Type().Elem()
+
+	switch input.Len() {
+	case 0:
+		return reflect.Value{},
+			fmt.Errorf("empty concat input")
+	case 1:
+		return input.Index(0), nil
+	}
+
+	if fn := GetConcatFunc(typ); fn != nil {
+		return fn(input)
+	}
+
+	var selected reflect.Value
+
+	for i := 0; i < input.Len(); i++ {
+		value := input.Index(i)
+
+		if value.IsZero() {
+			continue
+		}
+
+		if selected.IsValid() {
+			return reflect.Value{}, fmt.Errorf(
+				"cannot concat multiple non-zero values of type %s",
+				typ,
+			)
+		}
+
+		selected = value
+	}
+
+	if !selected.IsValid() {
+		selected = reflect.Zero(typ)
+	}
+
+	return selected, nil
+}
+
+func concatMaps(
+	input reflect.Value,
+) (reflect.Value, error) {
+	typ := input.Type().Elem()
+
+	grouped := reflect.MakeMap(
+		reflect.MapOf(
+			typ.Key(),
+			reflect.TypeFor[[]any](),
+		),
+	)
+
+	result := reflect.MakeMap(typ)
+
+	// 1. Group values by key.
+	for i := 0; i < input.Len(); i++ {
+		current := input.Index(i)
+
+		for _, key := range current.MapKeys() {
+			values := grouped.MapIndex(key)
+
+			if !values.IsValid() {
+				values = reflect.ValueOf([]any(nil))
+			}
+
+			value := current.MapIndex(key)
+
+			values = reflect.Append(values, value)
+
+			grouped.SetMapIndex(key, values)
+		}
+	}
+
+	// 2. Aggregate each group.
+	for _, key := range grouped.MapKeys() {
+		values := grouped.MapIndex(key).
+			Interface().([]any)
+
+		nonNil := make([]any, 0, len(values))
+
+		for _, value := range values {
+			if value != nil {
+				nonNil = append(nonNil, value)
+			}
+		}
+
+		switch len(nonNil) {
+		case 0:
+			result.SetMapIndex(
+				key,
+				reflect.Zero(typ.Elem()),
+			)
+			continue
+
+		case 1:
+			result.SetMapIndex(
+				key,
+				reflect.ValueOf(nonNil[0]),
+			)
+			continue
+		}
+
+		typed, err := toSliceValue(nonNil)
+
+		if err != nil {
+			return reflect.Value{}, err
+		}
+
+		var merged reflect.Value
+
+		if typed.Type().Elem().Kind() == reflect.Map {
+			merged, err = concatMaps(typed)
+		} else {
+			merged, err = ConcatSliceValue(typed)
+		}
+
+		if err != nil {
+			return reflect.Value{}, err
+		}
+
+		result.SetMapIndex(key, merged)
+	}
+
+	return result, nil
+}
+func toSliceValue(
+	items []any,
+) (reflect.Value, error) {
+	if len(items) == 0 {
+		return reflect.Value{},
+			fmt.Errorf("empty slice")
+	}
+
+	typ := reflect.TypeOf(items[0])
+
+	if typ == nil {
+		return reflect.Value{},
+			fmt.Errorf("nil element type")
+	}
+
+	result := reflect.MakeSlice(
+		reflect.SliceOf(typ),
+		len(items),
+		len(items),
+	)
+
+	for i, item := range items {
+		if reflect.TypeOf(item) != typ {
+			return reflect.Value{}, fmt.Errorf(
+				"unexpected element type: got %v, want %v",
+				reflect.TypeOf(item), typ,
+			)
+		}
+
+		result.Index(i).Set(
+			reflect.ValueOf(item),
+		)
+	}
+
+	return result, nil
 }
