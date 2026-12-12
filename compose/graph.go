@@ -15,43 +15,64 @@ type Graph[I, O any] struct {
 	nodes    map[string]*graphNode
 	edges    map[string]string
 	branches map[string]*GraphBranch
+
+	state *localStateSpec
 }
 
-func NewGraph[I, O any]() *Graph[I, O] {
+func NewGraph[I, O any](
+	opts ...GraphOption,
+) *Graph[I, O] {
+	options := &graphOptions{}
+
+	for _, opt := range opts {
+		if opt == nil {
+			panic("graph option must not be nil")
+		}
+
+		opt(options)
+	}
+
 	return &Graph[I, O]{
 		nodes:    make(map[string]*graphNode),
 		edges:    make(map[string]string),
 		branches: make(map[string]*GraphBranch),
+
+		state: options.state,
 	}
 }
 
 func (g *Graph[I, O]) AddLambdaNode(
 	key string,
 	lambda *Lambda,
+	opts ...GraphAddNodeOpt,
 ) error {
 	node, err := newLambdaNode(lambda)
+
 	if err != nil {
 		return err
 	}
 
-	return g.addNode(key, node)
+	return g.addNode(key, node, opts...)
 }
 
 func (g *Graph[I, O]) AddChatModelNode(
 	key string,
 	chatModel model.BaseChatModel,
+	opts ...GraphAddNodeOpt,
 ) error {
 	node, err := newChatModelNode(chatModel)
+
 	if err != nil {
 		return err
 	}
 
-	return g.addNode(key, node)
+	return g.addNode(key, node, opts...)
 }
 
 func (g *Graph[I, O]) AddToolsNode(
 	key string,
 	toolsNode *ToolsNode,
+	opts ...GraphAddNodeOpt,
 ) error {
 	node, err := newToolsNode(toolsNode)
 
@@ -59,15 +80,18 @@ func (g *Graph[I, O]) AddToolsNode(
 		return err
 	}
 
-	return g.addNode(key, node)
+	return g.addNode(key, node, opts...)
 }
 
 func (g *Graph[I, O]) addNode(
 	key string,
 	node *graphNode,
+	opts ...GraphAddNodeOpt,
 ) error {
 	if key == "" {
-		return fmt.Errorf("node key must not be empty")
+		return fmt.Errorf(
+			"node key must not be empty",
+		)
 	}
 
 	if key == START || key == END {
@@ -89,6 +113,17 @@ func (g *Graph[I, O]) addNode(
 			"node %q already exists",
 			key,
 		)
+	}
+
+	for _, opt := range opts {
+		if opt == nil {
+			return fmt.Errorf(
+				"node %q has nil option",
+				key,
+			)
+		}
+
+		opt(node)
 	}
 
 	g.nodes[key] = node

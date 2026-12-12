@@ -13,6 +13,52 @@ type compiledGraph[I, O any] struct {
 	branches map[string]*GraphBranch
 
 	maxRunSteps int
+
+	state *localStateSpec
+}
+
+func validateStateHandler(
+	nodeKey string,
+	phase string,
+	handler *stateHandler,
+	dataType reflect.Type,
+	state *localStateSpec,
+) error {
+	if handler == nil {
+		return nil
+	}
+
+	if state == nil {
+		return fmt.Errorf(
+			"node %q %s handler requires local state",
+			nodeKey,
+			phase,
+		)
+	}
+
+	if handler.stateType != state.stateType {
+		return fmt.Errorf(
+			"node %q %s handler state type mismatch: "+
+				"expected %v, got %v",
+			nodeKey,
+			phase,
+			state.stateType,
+			handler.stateType,
+		)
+	}
+
+	if handler.dataType != dataType {
+		return fmt.Errorf(
+			"node %q %s handler data type mismatch: "+
+				"expected %v, got %v",
+			nodeKey,
+			phase,
+			dataType,
+			handler.dataType,
+		)
+	}
+
+	return nil
 }
 
 func validateEdge(
@@ -76,6 +122,27 @@ func reachableFrom(
 func (g *Graph[I, O]) compile(
 	maxRunSteps int,
 ) (*compiledGraph[I, O], error) {
+	for key, node := range g.nodes {
+		if err := validateStateHandler(
+			key,
+			"pre",
+			node.preHandler,
+			node.inputType(),
+			g.state,
+		); err != nil {
+			return nil, err
+		}
+
+		if err := validateStateHandler(
+			key,
+			"post",
+			node.postHandler,
+			node.outputType(),
+			g.state,
+		); err != nil {
+			return nil, err
+		}
+	}
 	adjacency := make(map[string][]string)
 	reverse := make(map[string][]string)
 
@@ -207,6 +274,8 @@ func (g *Graph[I, O]) compile(
 		edges:       maps.Clone(g.edges),
 		branches:    maps.Clone(g.branches),
 		maxRunSteps: maxRunSteps,
+
+		state: g.state,
 	}, nil
 }
 

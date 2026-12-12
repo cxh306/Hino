@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 
@@ -10,6 +11,9 @@ import (
 
 type graphNode struct {
 	cr *composableRunnable
+
+	preHandler  *stateHandler
+	postHandler *stateHandler
 }
 
 func (n *graphNode) inputType() reflect.Type {
@@ -72,4 +76,47 @@ func newToolsNode(
 	return newLambdaNode(
 		InvokableLambda(toolsNode.Invoke),
 	)
+}
+
+func (n *graphNode) invoke(
+	ctx context.Context,
+	input any,
+) (any, error) {
+	var err error
+
+	if n.preHandler != nil {
+		input, err = n.preHandler.invoke(
+			ctx,
+			input,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"state pre handler failed: %w",
+				err,
+			)
+		}
+	}
+
+	output, err := n.cr.i(ctx, input)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if n.postHandler != nil {
+		output, err = n.postHandler.invoke(
+			ctx,
+			output,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"state post handler failed: %w",
+				err,
+			)
+		}
+	}
+
+	return output, nil
 }

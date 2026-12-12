@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 )
 
 var ErrMaxRunSteps = errors.New(
@@ -55,6 +54,11 @@ func (g *compiledGraph[I, O]) run(
 		)
 	}
 
+	// 每次运行创建独立的 Local State。
+	if g.state != nil {
+		ctx = g.state.newContext(ctx)
+	}
+
 	current := START
 	var value any = input
 	steps := 0
@@ -83,17 +87,15 @@ func (g *compiledGraph[I, O]) run(
 			)
 		}
 
-		// 取消后不再调度新的业务节点。
+		// 调度边界的取消控制。
 		if err := ctx.Err(); err != nil {
 			return zero, err
 		}
 
 		node := g.nodes[next]
 
-		output, err := node.cr.i(
-			ctx,
-			value,
-		)
+		// Node 内部负责执行 Pre/Post Handler。
+		output, err := node.invoke(ctx, value)
 
 		if err != nil {
 			return zero, fmt.Errorf(
@@ -108,21 +110,5 @@ func (g *compiledGraph[I, O]) run(
 		steps++
 	}
 
-	if value == nil &&
-		isNilAssignableType(reflect.TypeFor[O]()) {
-		return zero, nil
-	}
-
-	output, ok := value.(O)
-
-	if !ok {
-		return zero, fmt.Errorf(
-			"unexpected graph output type: "+
-				"expected %v, got %T",
-			reflect.TypeFor[O](),
-			value,
-		)
-	}
-
-	return output, nil
+	return restoreValue[O](value)
 }
