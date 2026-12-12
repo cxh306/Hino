@@ -485,3 +485,5 @@ func newRunnablePacker[I, O, TOption any](
 
 	return r
 }
+
+var _ Runnable[string, string] = (*runnablePacker[string, string, Option])(nil)
