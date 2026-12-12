@@ -240,3 +240,248 @@ func defaultImplConcatStreamReader[T any](
 
 	return result, nil
 }
+
+// Stream -> Invoke
+func invokeByStream[I, O, TOption any](
+	s Stream[I, O, TOption],
+) Invoke[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (O, error) {
+		output, err := s(ctx, input, opts...)
+		if err != nil {
+			var zero O
+			return zero, err
+		}
+
+		return defaultImplConcatStreamReader(output)
+	}
+}
+
+// Collect -> Invoke
+func invokeByCollect[I, O, TOption any](
+	c Collect[I, O, TOption],
+) Invoke[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (O, error) {
+		return c(
+			ctx,
+			schema.StreamReaderFromArray([]I{input}),
+			opts...,
+		)
+	}
+}
+
+// Invoke -> Stream
+func streamByInvoke[I, O, TOption any](
+	i Invoke[I, O, TOption],
+) Stream[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (*schema.StreamReader[O], error) {
+		output, err := i(ctx, input, opts...)
+		if err != nil {
+			return nil, err
+		}
+
+		return schema.StreamReaderFromArray([]O{output}), nil
+	}
+}
+
+// Transform -> Stream
+func streamByTransform[I, O, TOption any](
+	t Transform[I, O, TOption],
+) Stream[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (*schema.StreamReader[O], error) {
+		return t(
+			ctx,
+			schema.StreamReaderFromArray([]I{input}),
+			opts...,
+		)
+	}
+}
+
+// Invoke -> Collect
+func collectByInvoke[I, O, TOption any](
+	i Invoke[I, O, TOption],
+) Collect[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (O, error) {
+		value, err := defaultImplConcatStreamReader(input)
+		if err != nil {
+			var zero O
+			return zero, err
+		}
+
+		return i(ctx, value, opts...)
+	}
+}
+
+// Transform -> Collect
+func collectByTransform[I, O, TOption any](
+	t Transform[I, O, TOption],
+) Collect[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (O, error) {
+		output, err := t(ctx, input, opts...)
+		if err != nil {
+			var zero O
+			return zero, err
+		}
+
+		return defaultImplConcatStreamReader(output)
+	}
+}
+
+// Stream -> Transform
+func transformByStream[I, O, TOption any](
+	s Stream[I, O, TOption],
+) Transform[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (*schema.StreamReader[O], error) {
+		value, err := defaultImplConcatStreamReader(input)
+		if err != nil {
+			return nil, err
+		}
+
+		return s(ctx, value, opts...)
+	}
+}
+
+// Collect -> Transform
+func transformByCollect[I, O, TOption any](
+	c Collect[I, O, TOption],
+) Transform[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (*schema.StreamReader[O], error) {
+		output, err := c(ctx, input, opts...)
+		if err != nil {
+			return nil, err
+		}
+
+		return schema.StreamReaderFromArray([]O{output}), nil
+	}
+}
+
+// Transform -> Invoke
+func invokeByTransform[I, O, TOption any](
+	t Transform[I, O, TOption],
+) Invoke[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (O, error) {
+		var zero O
+		output, err := t(ctx, schema.StreamReaderFromArray([]I{input}), opts...)
+		if err != nil {
+			return zero, err
+		}
+		return defaultImplConcatStreamReader(output)
+	}
+}
+
+// Collect -> Stream
+func streamByCollect[I, O, TOption any](
+	c Collect[I, O, TOption],
+) Stream[I, O, TOption] {
+	return func(ctx context.Context, input I, opts ...TOption) (*schema.StreamReader[O], error) {
+		output, err := c(ctx, schema.StreamReaderFromArray([]I{input}), opts...)
+		if err != nil {
+			return nil, err
+		}
+		return schema.StreamReaderFromArray([]O{output}), nil
+	}
+}
+
+// Stream -> Collect
+func collectByStream[I, O, TOption any](
+	s Stream[I, O, TOption],
+) Collect[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (O, error) {
+		var zero O
+
+		value, err := defaultImplConcatStreamReader(input)
+		if err != nil {
+			return zero, err
+		}
+
+		output, err := s(ctx, value, opts...)
+		if err != nil {
+			return zero, err
+		}
+
+		return defaultImplConcatStreamReader(output)
+	}
+}
+
+func transformByInvoke[I, O, TOption any](
+	i Invoke[I, O, TOption],
+) Transform[I, O, TOption] {
+	return func(ctx context.Context, input *schema.StreamReader[I], opts ...TOption) (*schema.StreamReader[O], error) {
+		value, err := defaultImplConcatStreamReader(input)
+		if err != nil {
+			return nil, err
+		}
+
+		output, err := i(ctx, value, opts...)
+		if err != nil {
+			return nil, err
+		}
+
+		return schema.StreamReaderFromArray(
+			[]O{output},
+		), nil
+	}
+}
+
+func newRunnablePacker[I, O, TOption any](
+	i Invoke[I, O, TOption],
+	s Stream[I, O, TOption],
+	c Collect[I, O, TOption],
+	t Transform[I, O, TOption],
+	enableCallback bool,
+) *runnablePacker[I, O, TOption] {
+	if enableCallback {
+		panic("compose callbacks not implemented")
+	}
+
+	r := &runnablePacker[I, O, TOption]{}
+
+	// Invoke
+	switch {
+	case i != nil:
+		r.i = i
+	case s != nil:
+		r.i = invokeByStream(s)
+	case c != nil:
+		r.i = invokeByCollect(c)
+	default:
+		r.i = invokeByTransform(t)
+	}
+
+	// Stream
+	switch {
+	case s != nil:
+		r.s = s
+	case t != nil:
+		r.s = streamByTransform(t)
+	case i != nil:
+		r.s = streamByInvoke(i)
+	default:
+		r.s = streamByCollect(c)
+	}
+
+	// Collect
+	switch {
+	case c != nil:
+		r.c = c
+	case t != nil:
+		r.c = collectByTransform(t)
+	case i != nil:
+		r.c = collectByInvoke(i)
+	default:
+		r.c = collectByStream(s)
+	}
+
+	// Transform
+	switch {
+	case t != nil:
+		r.t = t
+	case s != nil:
+		r.t = transformByStream(s)
+	case c != nil:
+		r.t = transformByCollect(c)
+	default:
+		r.t = transformByInvoke(i)
+	}
+
+	return r
+}
