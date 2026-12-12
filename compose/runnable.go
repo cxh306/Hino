@@ -223,3 +223,20 @@ func (rp *runnablePacker[I, O, TOption]) toComposableRunnable() *composableRunna
 
 	return result
 }
+
+func defaultImplConcatStreamReader[T any](
+	sr *schema.StreamReader[T],
+) (T, error) {
+	result, err := concatStreamReader(sr)
+
+	if err != nil {
+		var zero T
+
+		return zero, fmt.Errorf(
+			"concat stream reader fail: %w",
+			err,
+		)
+	}
+
+	return result, nil
+}
