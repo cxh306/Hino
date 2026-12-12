@@ -50,6 +50,7 @@ func TestBuiltinToolsIntegration(t *testing.T) {
 	}
 
 	executor, err := tool.NewExecutor(
+		registry,
 		tool.ExecutorConfig{
 			MaxConcurrent: 2,
 		},
