@@ -14,6 +14,7 @@ type ToolsNodeConfig struct {
 }
 
 type ToolsNode struct {
+	registry *tool.Registry
 	executor *tool.Executor
 }
 
@@ -52,8 +53,25 @@ func NewToolNode(
 	}
 
 	return &ToolsNode{
+		registry: registry,
 		executor: executor,
 	}, nil
+}
+
+// ToolInfos returns the metadata for the same tools used by the executor.
+func (n *ToolsNode) ToolInfos(ctx context.Context) ([]*schema.ToolInfo, error) {
+	if n == nil || n.registry == nil {
+		return nil, fmt.Errorf("tools node is not initialized")
+	}
+	infos, err := n.registry.Infos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*schema.ToolInfo, len(infos))
+	for i := range infos {
+		result[i] = &infos[i]
+	}
+	return result, nil
 }
 
 func (n *ToolsNode) Invoke(

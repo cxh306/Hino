@@ -405,3 +405,22 @@ func TestToolsNodeGraphIntegration(t *testing.T) {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
 }
+
+func TestToolsNodeInfos(t *testing.T) {
+	node := mustToolsNode(t, newEchoTestTool())
+	infos, err := node.ToolInfos(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(infos) != 1 || infos[0].Name != "echo" {
+		t.Fatalf("unexpected tool infos: %+v", infos)
+	}
+	infos[0].Name = "modified"
+	again, err := node.ToolInfos(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again) != 1 || again[0].Name != "echo" {
+		t.Fatal("tool info mutation leaked")
+	}
+}
