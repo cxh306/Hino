@@ -12,14 +12,16 @@ const (
 )
 
 type Graph[I, O any] struct {
-	nodes map[string]*graphNode
-	edges map[string]string
+	nodes    map[string]*graphNode
+	edges    map[string]string
+	branches map[string]*GraphBranch
 }
 
 func NewGraph[I, O any]() *Graph[I, O] {
 	return &Graph[I, O]{
-		nodes: make(map[string]*graphNode),
-		edges: make(map[string]string),
+		nodes:    make(map[string]*graphNode),
+		edges:    make(map[string]string),
+		branches: make(map[string]*GraphBranch),
 	}
 }
 
@@ -127,6 +129,13 @@ func (g *Graph[I, O]) AddEdge(
 		}
 	}
 
+	if _, exists := g.branches[from]; exists {
+		return fmt.Errorf(
+			"node %q already has a branch",
+			from,
+		)
+	}
+
 	if next, exists := g.edges[from]; exists {
 		return fmt.Errorf(
 			"node %q already has successor %q",
@@ -136,6 +145,75 @@ func (g *Graph[I, O]) AddEdge(
 	}
 
 	g.edges[from] = to
+
+	return nil
+}
+
+func (g *Graph[I, O]) AddBranch(
+	from string,
+	branch *GraphBranch,
+) error {
+	if from == END {
+		return fmt.Errorf(
+			"END cannot be a branch source",
+		)
+	}
+
+	if from != START {
+		if _, exists := g.nodes[from]; !exists {
+			return fmt.Errorf(
+				"source node %q does not exist",
+				from,
+			)
+		}
+	}
+
+	if branch == nil ||
+		branch.invoke == nil ||
+		branch.inputType == nil {
+		return fmt.Errorf(
+			"branch is not initialized",
+		)
+	}
+
+	if len(branch.endNodes) == 0 {
+		return fmt.Errorf(
+			"branch must have at least one target",
+		)
+	}
+
+	if _, exists := g.edges[from]; exists {
+		return fmt.Errorf(
+			"node %q already has a fixed edge",
+			from,
+		)
+	}
+
+	if _, exists := g.branches[from]; exists {
+		return fmt.Errorf(
+			"node %q already has a branch",
+			from,
+		)
+	}
+
+	for target := range branch.endNodes {
+		if target == START {
+			return fmt.Errorf(
+				"START cannot be a branch target",
+			)
+		}
+
+		if target != END {
+			if _, exists := g.nodes[target]; !exists {
+				return fmt.Errorf(
+					"target node %q does not exist",
+					target,
+				)
+			}
+		}
+	}
+
+	g.branches[from] = branch
 
 	return nil
 }

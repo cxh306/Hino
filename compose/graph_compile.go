@@ -3,16 +3,16 @@ package compose
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 )
 
-type compiledNode struct {
-	key  string
-	node *graphNode
-}
-
 type compiledGraph[I, O any] struct {
-	steps []compiledNode
+	nodes    map[string]*graphNode
+	edges    map[string]string
+	branches map[string]*GraphBranch
+
+	maxRunSteps int
 }
 
 func validateEdge(
@@ -21,8 +21,21 @@ func validateEdge(
 ) error {
 	if !outputType.AssignableTo(inputType) {
 		return fmt.Errorf(
-			"edge %q -> %q: output type %v "+
-				"is not assignable to input type %v",
+			"edge %q -> %q: type %v is not assignable to %v",
+			from,
+			to,
+			outputType,
+			inputType,
+		)
+	}
+
+	// 当前类型擦除实现使用类型断言，
+	// 尚不支持不同具体类型间的隐式赋值适配。
+	if outputType != inputType &&
+		inputType.Kind() != reflect.Interface {
+		return fmt.Errorf(
+			"edge %q -> %q: concrete type adaptation "+
+				"from %v to %v is not supported",
 			from,
 			to,
 			outputType,
@@ -33,115 +46,198 @@ func validateEdge(
 	return nil
 }
 
-func (g *Graph[I, O]) compile() (
-	*compiledGraph[I, O],
-	error,
-) {
-	result := &compiledGraph[I, O]{
-		steps: make(
-			[]compiledNode,
-			0,
-			len(g.nodes),
-		),
+func reachableFrom(
+	start string,
+	adjacency map[string][]string,
+) map[string]bool {
+	visited := map[string]bool{
+		start: true,
 	}
 
-	visited := make(
-		map[string]bool,
-		len(g.nodes),
+	queue := []string{start}
+
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+
+		for _, next := range adjacency[current] {
+			if visited[next] {
+				continue
+			}
+
+			visited[next] = true
+			queue = append(queue, next)
+		}
+	}
+
+	return visited
+}
+
+func (g *Graph[I, O]) compile(
+	maxRunSteps int,
+) (*compiledGraph[I, O], error) {
+	adjacency := make(map[string][]string)
+	reverse := make(map[string][]string)
+
+	// START 也参与后继规则及类型校验。
+	sources := make(
+		[]string,
+		0,
+		len(g.nodes)+1,
 	)
 
-	current := START
-	currentOutputType := reflect.TypeFor[I]()
+	sources = append(sources, START)
 
-	for {
-		next, exists := g.edges[current]
+	for key := range g.nodes {
+		sources = append(sources, key)
+	}
 
-		if !exists {
-			return nil, fmt.Errorf(
-				"node %q has no successor",
-				current,
-			)
+	for _, from := range sources {
+		var outputType reflect.Type
+
+		if from == START {
+			outputType = reflect.TypeFor[I]()
+		} else {
+			outputType = g.nodes[from].outputType()
 		}
 
-		// END 是虚拟节点，
-		// 它的输入类型就是 Graph 的输出类型。
-		if next == END {
-			err := validateEdge(
-				current,
-				END,
-				currentOutputType,
-				reflect.TypeFor[O](),
-			)
+		var targets []string
 
-			if err != nil {
+		if branch, exists := g.branches[from]; exists {
+			// 上游输出必须能够作为 Branch 输入。
+			if err := validateEdge(
+				from,
+				from+".branch",
+				outputType,
+				branch.inputType,
+			); err != nil {
 				return nil, err
 			}
 
-			break
-		}
-
-		// 本节尚不支持循环执行。
-		if visited[next] {
+			for target := range branch.endNodes {
+				targets = append(targets, target)
+			}
+		} else if next, exists := g.edges[from]; exists {
+			targets = []string{next}
+		} else {
 			return nil, fmt.Errorf(
-				"cycle detected at node %q",
-				next,
+				"node %q has no successor",
+				from,
 			)
 		}
 
-		node, exists := g.nodes[next]
+		// 校验所有可能的后继节点。
+		for _, to := range targets {
+			var inputType reflect.Type
 
-		if !exists {
-			return nil, fmt.Errorf(
-				"node %q does not exist",
-				next,
+			if to == END {
+				inputType = reflect.TypeFor[O]()
+			} else {
+				node, exists := g.nodes[to]
+
+				if !exists {
+					return nil, fmt.Errorf(
+						"target node %q does not exist",
+						to,
+					)
+				}
+
+				inputType = node.inputType()
+			}
+
+			if err := validateEdge(
+				from,
+				to,
+				outputType,
+				inputType,
+			); err != nil {
+				return nil, err
+			}
+
+			adjacency[from] = append(
+				adjacency[from],
+				to,
+			)
+
+			reverse[to] = append(
+				reverse[to],
+				from,
 			)
 		}
-
-		// 校验前驱输出和当前节点输入。
-		err := validateEdge(
-			current,
-			next,
-			currentOutputType,
-			node.inputType(),
-		)
-
-		if err != nil {
-			return nil, err
-		}
-
-		result.steps = append(
-			result.steps,
-			compiledNode{
-				key:  next,
-				node: node,
-			},
-		)
-
-		visited[next] = true
-
-		current = next
-		currentOutputType = node.outputType()
 	}
 
-	// 确保不存在孤立或不可达的节点。
-	if len(visited) != len(g.nodes) {
+	// 检查 START 是否可以到达所有节点。
+	reachable := reachableFrom(
+		START,
+		adjacency,
+	)
+
+	if !reachable[END] {
 		return nil, fmt.Errorf(
-			"graph contains %d unreachable nodes",
-			len(g.nodes)-len(visited),
+			"END is not reachable from START",
 		)
 	}
 
-	return result, nil
+	for key := range g.nodes {
+		if !reachable[key] {
+			return nil, fmt.Errorf(
+				"node %q is unreachable from START",
+				key,
+			)
+		}
+	}
+
+	// 反向遍历：检查所有节点是否存在退出路径。
+	canReachEnd := reachableFrom(
+		END,
+		reverse,
+	)
+
+	for key := range g.nodes {
+		if !canReachEnd[key] {
+			return nil, fmt.Errorf(
+				"node %q has no path to END",
+				key,
+			)
+		}
+	}
+
+	return &compiledGraph[I, O]{
+		nodes:       maps.Clone(g.nodes),
+		edges:       maps.Clone(g.edges),
+		branches:    maps.Clone(g.branches),
+		maxRunSteps: maxRunSteps,
+	}, nil
 }
 
 func (g *Graph[I, O]) Compile(
 	ctx context.Context,
+	opts ...GraphCompileOption,
 ) (Runnable[I, O], error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	options := graphCompileOptions{
+		maxRunSteps: defaultMaxRunSteps,
 	}
 
-	compiled, err := g.compile()
+	for _, opt := range opts {
+		if opt == nil {
+			return nil, fmt.Errorf(
+				"compile option must not be nil",
+			)
+		}
+
+		opt(&options)
+	}
+
+	if options.maxRunSteps <= 0 {
+		return nil, fmt.Errorf(
+			"max run steps must be positive",
+		)
+	}
+
+	compiled, err := g.compile(
+		options.maxRunSteps,
+	)
+
 	if err != nil {
 		return nil, err
 	}
