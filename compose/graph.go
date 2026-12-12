@@ -47,6 +47,19 @@ func (g *Graph[I, O]) AddChatModelNode(
 	return g.addNode(key, node)
 }
 
+func (g *Graph[I, O]) AddToolsNode(
+	key string,
+	toolsNode *ToolsNode,
+) error {
+	node, err := newToolsNode(toolsNode)
+
+	if err != nil {
+		return err
+	}
+
+	return g.addNode(key, node)
+}
+
 func (g *Graph[I, O]) addNode(
 	key string,
 	node *graphNode,

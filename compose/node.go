@@ -59,3 +59,17 @@ func newLambdaNode(
 		cr: lambda.executor,
 	}, nil
 }
+
+func newToolsNode(
+	toolsNode *ToolsNode,
+) (*graphNode, error) {
+	if toolsNode == nil || toolsNode.executor == nil {
+		return nil, fmt.Errorf(
+			"tools node is not initialized",
+		)
+	}
+
+	return newLambdaNode(
+		InvokableLambda(toolsNode.Invoke),
+	)
+}
